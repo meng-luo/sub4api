@@ -248,3 +248,9 @@ func TestRestoreCodexToolNamesFromSSEContextUsesEventLineTypeWithoutAddingType(t
 	require.Equal(t, codexPythonToolAlias, gjson.GetBytes(restored, "metadata.name").String())
 	require.False(t, gjson.GetBytes(restored, "type").Exists())
 }
+
+func TestContainsASCIIFoldHandlesUpperAndLowerNeedles(t *testing.T) {
+	require.True(t, containsASCIIFold([]byte(`{"name":"python"}`), []byte("Python")))
+	require.True(t, containsASCIIFold([]byte(`{"name":"PYTHON"}`), []byte("python")))
+	require.False(t, containsASCIIFold([]byte(`{"name":"ruby"}`), []byte("Python")))
+}

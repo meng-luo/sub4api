@@ -128,14 +128,19 @@ func writeOpenAICompactSSEFailureMessage(c *gin.Context, statusCode int, errType
 // 容量降载码（server_is_overloaded / slow_down）不得原样写进 response.failed：
 // Codex 把它们判为致命错误并直接终止会话，所有写 response.failed 的路径都改写为
 // 可重试的 openAICapacityShedRetryableClientCode（见该常量注释）。
-func writeOpenAICompactSSEFailureWithCode(c *gin.Context, statusCode int, code, message string) {
+func normalizeOpenAISSEFailureCode(code string) string {
 	switch strings.ToLower(strings.TrimSpace(code)) {
 	case "":
-		code = "upstream_error"
+		return "upstream_error"
 	case "server_is_overloaded", "slow_down":
-		code = openAICapacityShedRetryableClientCode
+		return openAICapacityShedRetryableClientCode
+	default:
+		return code
 	}
-	writeOpenAICompactSSEFailureEvent(c, statusCode, "upstream_error", code, message)
+}
+
+func writeOpenAICompactSSEFailureWithCode(c *gin.Context, statusCode int, code, message string) {
+	writeOpenAICompactSSEFailureEvent(c, statusCode, "upstream_error", normalizeOpenAISSEFailureCode(code), message)
 }
 
 func writeOpenAICompactSSEFailureEvent(c *gin.Context, statusCode int, opsErrType, code, message string) {
@@ -174,23 +179,28 @@ func writeOpenAIResponsesSSEFailure(c *gin.Context, statusCode int, errorBody gi
 	if c == nil {
 		return
 	}
-	if errorBody == nil {
-		errorBody = gin.H{}
+	normalizedBody := make(gin.H, len(errorBody)+2)
+	for k, v := range errorBody {
+		normalizedBody[k] = v
 	}
-	code, _ := errorBody["code"].(string)
-	if code == "" {
-		code, _ = errorBody["type"].(string)
-		if code == "" {
-			code = "upstream_error"
-		}
-		errorBody["code"] = code
+	rawCode, _ := normalizedBody["code"].(string)
+	if strings.TrimSpace(rawCode) == "" {
+		rawCode, _ = normalizedBody["type"].(string)
 	}
-	message, _ := errorBody["message"].(string)
+	opsErrType := strings.TrimSpace(rawCode)
+	if opsErrType == "" {
+		opsErrType = "upstream_error"
+	}
+	// 容量降载码（server_is_overloaded / slow_down）不得原样写进 response.failed：
+	// Codex 把它们判为致命错误并直接终止会话，所有 response.failed 出口统一改写为
+	// 可重试的 openAICapacityShedRetryableClientCode；ops 侧保留原始错误码。
+	normalizedBody["code"] = normalizeOpenAISSEFailureCode(rawCode)
+	message, _ := normalizedBody["message"].(string)
 	if message == "" {
 		message = "Upstream request failed with HTTP " + strconv.Itoa(statusCode)
-		errorBody["message"] = message
+		normalizedBody["message"] = message
 	}
-	writeOpenAIResponsesSSEFailureEvent(c, statusCode, code, errorBody)
+	writeOpenAIResponsesSSEFailureEvent(c, statusCode, opsErrType, normalizedBody)
 }
 
 func writeOpenAIResponsesSSEFailureEvent(c *gin.Context, statusCode int, opsErrType string, errorBody gin.H) {

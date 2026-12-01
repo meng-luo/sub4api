@@ -251,6 +251,9 @@ func stripOpenAIResponsesInputNamespaces(body []byte, keepToolCallNamespaces boo
 		return body, fmt.Errorf("delete OpenAI input namespace: %w", stripErr)
 	}
 	if out == nil {
+		if inputRepeated {
+			return keepLastRootJSONField(body, "input"), nil
+		}
 		return body, nil
 	}
 	out = append(out, input.Raw[copyFrom:]...)

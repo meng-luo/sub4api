@@ -1203,6 +1203,12 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 					}
 				}
 
+				if eventErr != nil && !clientDisconnected {
+					// 必须在转发 event: error 之前冲刷前序 content_block_delta 暂存的尾字节，
+					// 避免 content_block_delta 出现在终止错误事件之后。
+					flushCarry()
+				}
+
 				if toolNameRestorer == nil {
 					for _, block := range outputBlocks {
 						writeRestoredBlock(block)
@@ -1244,7 +1250,6 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 					if clientDisconnected {
 						return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}, nil
 					}
-					flushCarry()
 					if c.Writer.Written() {
 						return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, eventErr
 					}

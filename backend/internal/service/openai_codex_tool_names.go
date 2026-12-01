@@ -178,16 +178,18 @@ func containsASCIIFold(haystack, needle []byte) bool {
 		return false
 	}
 	first := needle[0]
-	upper := first
+	alt := first
 	if 'a' <= first && first <= 'z' {
-		upper = first - ('a' - 'A')
+		alt = first - ('a' - 'A')
+	} else if 'A' <= first && first <= 'Z' {
+		alt = first + ('a' - 'A')
 	}
 	last := len(haystack) - len(needle)
 
 	lowerPos := bytes.IndexByte(haystack, first)
 	upperPos := -1
-	if upper != first {
-		upperPos = bytes.IndexByte(haystack, upper)
+	if alt != first {
+		upperPos = bytes.IndexByte(haystack, alt)
 	}
 	for lowerPos >= 0 || upperPos >= 0 {
 		pos := lowerPos
@@ -209,7 +211,7 @@ func containsASCIIFold(haystack, needle []byte) bool {
 			continue
 		}
 		upperPos = -1
-		if next := bytes.IndexByte(haystack[pos+1:], upper); next >= 0 {
+		if next := bytes.IndexByte(haystack[pos+1:], alt); next >= 0 {
 			upperPos = pos + 1 + next
 		}
 	}

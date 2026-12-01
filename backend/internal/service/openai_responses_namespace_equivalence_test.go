@@ -15,7 +15,7 @@ func legacyStripOpenAIResponsesInputNamespaces(body []byte, keepToolCallNamespac
 	if !bytes.Contains(body, []byte(`"namespace"`)) && !hasJSONUnicodeEscape(body) {
 		return body, nil
 	}
-	input := lastRootJSONField(body, "input")
+	input, inputRepeated := lastJSONObjectField(parseRawJSONView(body), "input")
 	if !input.IsArray() {
 		return body, nil
 	}
@@ -53,6 +53,9 @@ func legacyStripOpenAIResponsesInputNamespaces(body []byte, keepToolCallNamespac
 		return body, fmt.Errorf("delete OpenAI input namespace: %w", stripErr)
 	}
 	if !changed {
+		if inputRepeated {
+			return keepLastRootJSONField(body, "input"), nil
+		}
 		return body, nil
 	}
 	_, _ = rebuilt.WriteString(input.Raw[copyFrom:])
@@ -130,9 +133,10 @@ func TestStripOpenAIResponsesInputNamespacesMatchesLegacy(t *testing.T) {
 		`{"input":"namespace"}`,
 		`{"input":null}`,
 		`{"namespace":"top"}`,
-		// 重复 input 键：两边都取第一个
+		// 重复 input 键：两边都以末值为准并折叠被遮蔽成员
 		`{"input":[{"namespace":"first"}],"input":[{"namespace":"second"}]}`,
 		`{"input":[],"input":[{"namespace":"second"}]}`,
+		`{"input":[{"namespace":"first"}],"input":[{"type":"message","content":"second"}]}`,
 		// 转义的键与值
 		`{"` + escape + `u0069nput":[{"namespace":"files"}]}`,
 		`{"input":[{"namespace":"fi` + escape + `u006ces"}]}`,

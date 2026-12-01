@@ -761,7 +761,8 @@ func TestToolNameStreamRestorer_BareStaticPrefixSplit(t *testing.T) {
 	}
 }
 
-// 只有动态映射时，未在请求映射中登记的静态假前缀不得被无条件改写，与 restoreToolNamesInBytes 保持一致。
+// 只有动态映射时，未在请求映射中登记的静态假前缀不得被无条件改写，也不应被额外扣留缓冲，
+// 与 restoreToolNamesInBytes 保持一致。
 func TestToolNameStreamRestorer_StaticFakeSplitWithDynamicMapping(t *testing.T) {
 	rw := tnDynamicRewrite(t)
 	for _, fake := range staticToolNameRewrites {
@@ -772,7 +773,40 @@ func TestToolNameStreamRestorer_StaticFakeSplitWithDynamicMapping(t *testing.T) 
 			got := tnCheckInvariant(t, newToolNameStreamRestorer(rw), rw, up, tnWant(rw, map[int]string{0: full}))
 			require.Equal(t, full, got[0])
 		}
+
+		// 未在 rw.ReverseOrdered 登记的静态前缀尾部（如 "cc_"）不得触发额外 carry 扣留。
+		unmappedTail := "hello " + fake[:3]
+		emitted := tnRun(newToolNameStreamRestorer(rw), []string{
+			string(tnDeltaJSON(t, 0, "text_delta", "text", unmappedTail)),
+			tnStopJSON(0),
+		})
+		require.Len(t, emitted, 2, "unmapped static prefix %q must not be buffered", fake)
+		require.Equal(t, unmappedTail, tnPayloadOf([]byte(emitted[0])))
+		require.Equal(t, tnStopJSON(0), emitted[1])
 	}
+}
+
+// 上游流中途返回 event: error 时，必须在转发 error 事件之前先冲刷 carry 中暂存的 delta，
+// 不能让 content_block_delta 出现在终止 error 事件之后。
+func TestHandleStreamingResponse_FlushesToolNameCarryBeforeErrorEvent(t *testing.T) {
+	svc := newToolNameSplitGatewayService()
+	c, rec, _ := newToolNameSplitContext(t)
+
+	stream := tnSSEEvent(`{"type":"message_start","message":{"id":"msg_err","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`) +
+		tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`) +
+		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")) +
+		"event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"busy\"}}\n\n"
+	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(stream))}
+
+	_, err := svc.handleStreamingResponse(context.Background(), resp, c, &Account{ID: 1}, time.Now(), "model", "model", false)
+	require.Error(t, err)
+
+	body := rec.Body.String()
+	carryAt := strings.Index(body, `"analyze_r"`)
+	errorAt := strings.Index(body, "event: error\n")
+	require.Greater(t, carryAt, 0, "buffered carry must be flushed to client: %s", body)
+	require.Greater(t, errorAt, carryAt, "carry delta must appear before event: error: %s", body)
+	require.Equal(t, "use analyze_r", tnClientJoined(body, "delta.text"))
 }
 
 // 同块出现非文本 delta（citations_delta 与不认识的类型）时，非文本事件原样放行，

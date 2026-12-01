@@ -582,3 +582,68 @@ func TestOpenAIGatewayService_APIKeyPassthrough_CompactFailedRewritesCapacityShe
 		})
 	}
 }
+
+// 非 compact 流式 /v1/responses 在等待响应头期间由 keepalive 提交 200 SSE 后，
+// writeOpenAIResponsesErrorAfterKeepalive / writeOpenAIResponsesErrorJSON 同样必须把
+// server_is_overloaded / slow_down 改写为可重试错误码。
+func TestOpenAIGatewayService_APIKeyPassthrough_ResponsesKeepaliveFailedRewritesCapacityShedCode(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	for upstreamCode, wantCode := range map[string]string{
+		"server_is_overloaded": openAICapacityShedRetryableClientCode,
+		"slow_down":            openAICapacityShedRetryableClientCode,
+		"SERVER_IS_OVERLOADED": openAICapacityShedRetryableClientCode,
+		"rate_limit_exceeded":  "rate_limit_exceeded",
+	} {
+		t.Run("passthrough/"+upstreamCode, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(nil))
+			stop := startOpenAISSEKeepalive(c, keepaliveTestInterval)
+			defer stop()
+			waitForKeepaliveBeats()
+
+			ruleSvc := &ErrorPassthroughService{}
+			ruleSvc.setLocalCache([]*model.ErrorPassthroughRule{{
+				ID: 1, Name: "openai-400-body", Enabled: true, Priority: 1,
+				ErrorCodes: []int{http.StatusBadRequest}, MatchMode: model.MatchModeAny,
+				Platforms: []string{PlatformOpenAI}, PassthroughCode: true, PassthroughBody: true,
+			}})
+			BindErrorPassthroughService(c, ruleSvc)
+
+			forwardOpenAIPassthroughErrorForTest(t, c, http.StatusBadRequest,
+				`{"error":{"message":"Selected model is at capacity.","type":"server_error","code":"`+upstreamCode+`"}}`,
+				map[string]any{"api_key": "sk-test"})
+
+			require.Equal(t, http.StatusOK, rec.Code)
+			events := parseCompactBridgeSSE(t, stripKeepaliveComments(rec.Body.String()))
+			require.Len(t, events, 1)
+			require.Equal(t, "response.failed", events[0][0])
+			require.Equal(t, wantCode, gjson.Get(events[0][1], "response.error.code").String())
+			require.Contains(t, gjson.Get(events[0][1], "response.error.message").String(), "at capacity")
+		})
+
+		t.Run("json_envelope/"+upstreamCode, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(nil))
+			stop := startOpenAISSEKeepalive(c, keepaliveTestInterval)
+			defer stop()
+			waitForKeepaliveBeats()
+
+			writeOpenAIResponsesErrorJSON(c, http.StatusServiceUnavailable, gin.H{
+				"error": gin.H{
+					"type":    "server_error",
+					"code":    upstreamCode,
+					"message": "Selected model is at capacity.",
+				},
+			})
+
+			require.Equal(t, http.StatusOK, rec.Code)
+			events := parseCompactBridgeSSE(t, stripKeepaliveComments(rec.Body.String()))
+			require.Len(t, events, 1)
+			require.Equal(t, "response.failed", events[0][0])
+			require.Equal(t, wantCode, gjson.Get(events[0][1], "response.error.code").String())
+		})
+	}
+}

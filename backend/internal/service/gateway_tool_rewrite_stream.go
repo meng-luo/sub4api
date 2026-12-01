@@ -18,8 +18,8 @@ type toolNameStreamRestorer struct {
 	rw         *ToolNameRewrite
 	maxFakeLen int
 	carry      map[int]toolNameStreamCarry
-	// pending 是本请求可能原样出现在流里的全部假名（动态 ReverseOrdered 的假名侧加静态
-	// 映射的假名侧），构造时一次转成只读视图；heldSuffixLen 逐 delta 只遍历它。
+	// pending 是本请求映射中可能原样出现在流里的全部假名（仅限请求级 ReverseOrdered，
+	// 与 restoreToolNamesInBytes 保持一致），构造时一次转成只读视图；heldSuffixLen 逐 delta 只遍历它。
 	pending [][]byte
 	// pendingFirst 标记 pending 中出现过的首字节，用来跳过不可能匹配的起点。
 	pendingFirst [256]bool
@@ -45,13 +45,9 @@ func newToolNameStreamRestorer(rw *ToolNameRewrite) *toolNameStreamRestorer {
 	if rw == nil || len(rw.ReverseOrdered) == 0 {
 		return nil
 	}
-	// 静态假前缀不经映射也会被还原，同样要能留尾巴。
-	r := &toolNameStreamRestorer{rw: rw, carry: map[int]toolNameStreamCarry{}, pending: make([][]byte, 0, len(rw.ReverseOrdered)+len(staticToolNameRewrites))}
+	r := &toolNameStreamRestorer{rw: rw, carry: map[int]toolNameStreamCarry{}, pending: make([][]byte, 0, len(rw.ReverseOrdered))}
 	for _, pair := range rw.ReverseOrdered {
 		r.maxFakeLen = max(r.maxFakeLen, r.addPending(pair[0]))
-	}
-	for _, fake := range staticToolNameRewrites {
-		r.maxFakeLen = max(r.maxFakeLen, r.addPending(fake))
 	}
 	return r
 }

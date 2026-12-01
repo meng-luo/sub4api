@@ -188,6 +188,12 @@ func TestStripOpenAIResponsesInputNamespacesDuplicateKeys(t *testing.T) {
 	out, err = stripOpenAIResponsesInputNamespaces(escaped, false)
 	require.NoError(t, err)
 	require.Equal(t, `{"input":[{"type":"message"}]}`, string(out))
+
+	// 重复 input 且末个无 namespace 时，也必须折叠掉前一个携带 namespace 的被遮蔽成员。
+	shadowed := []byte(`{"input":[{"namespace":"first","type":"message"}],"metadata":{},"input":[{"type":"message","content":"second"}]}`)
+	out, err = stripOpenAIResponsesInputNamespaces(shadowed, false)
+	require.NoError(t, err)
+	require.Equal(t, `{"metadata":{},"input":[{"type":"message","content":"second"}]}`, string(out))
 }
 
 func TestStripOpenAIResponsesInputNamespacesLeavesOtherShapesByteExact(t *testing.T) {
