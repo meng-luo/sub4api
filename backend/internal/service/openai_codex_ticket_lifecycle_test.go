@@ -58,10 +58,6 @@ func TestCodexTicketProbeUsesGatewayPluginPolicy(t *testing.T) {
 	manager.route.Store(&pluginRoute{pluginID: 1, rolloutPercent: 100, unavailable: "test plugin unavailable"})
 	_, err = probe()
 	require.ErrorContains(t, err, "test plugin unavailable")
-	manager.route.Store(nil)
-	manager.cfg = &config.Config{Plugins: config.PluginConfig{RequireOpenAIOAuthPlugin: true}}
-	_, err = probe()
-	require.ErrorContains(t, err, errOpenAIOAuthPluginNotBound)
 	require.Equal(t, 1, calls, "plugin failures must not fall back to the built-in transport")
 }
 

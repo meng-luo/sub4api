@@ -944,21 +944,12 @@ func (m *PluginManager) ReadUIAsset(ctx context.Context, id int64, relative stri
 	return data, path, nil
 }
 
-// errOpenAIOAuthPluginNotBound 是 plugins.require_openai_oauth_plugin 打开时，
-// 未命中插件绑定的 OpenAI OAuth 请求的拒绝原因。HTTP 面直接返回该错误，
-// WebSocket 面用它作为会话关闭原因。
-const errOpenAIOAuthPluginNotBound = "OpenAI OAuth 账号未命中出站插件，按配置拒绝回落"
-
 func (m *PluginManager) RoundTripOpenAIOAuth(ctx context.Context, request *http.Request, proxyURL string, account *Account) (*http.Response, bool, error) {
-	route := m.openAIOAuthPluginRoute(account)
+	if !m.ShouldRouteOpenAIOAuth(account) {
+		return nil, false, nil
+	}
+	route := m.route.Load()
 	if route == nil {
-		if m.requiresOpenAIOAuthPlugin(account) {
-			return nil, true, errors.New(errOpenAIOAuthPluginNotBound)
-		}
-		// 这里是唯一真正允许「回落内置 Go 传输层」的分支。/messages 桥接、账号
-		// 测试、模型清单等入口直接调用本方法，不经过 useHTTPForOpenAIOAuthPlugin
-		// 的路由预判，因此告警必须挂在实际回落点，否则这些入口静默降级。
-		m.warnOpenAIOAuthPluginFallback(account)
 		return nil, false, nil
 	}
 	if route.runtime == nil {
@@ -987,72 +978,14 @@ func (m *PluginManager) RoundTripOpenAIOAuth(ctx context.Context, request *http.
 	return response, true, nil
 }
 
-// requiresOpenAIOAuthPlugin 判断部署者是否要求该账号必须经插件出站。
-// 开关为 plugins.require_openai_oauth_plugin，默认关闭以兼容既有部署。
-func (m *PluginManager) requiresOpenAIOAuthPlugin(account *Account) bool {
-	if m == nil || m.cfg == nil || account == nil {
-		return false
-	}
-	if !m.cfg.Plugins.RequireOpenAIOAuthPlugin {
-		return false
-	}
-	return account.IsOpenAIOAuth()
-}
-
-// MissingOpenAIOAuthPluginBinding 报告该账号是否「按部署配置必须经插件出站、但当前
-// 没有命中插件绑定」。HTTP 面与 WebSocket 面共用这一判据，保证 fail-closed 规则在两条
-// 入口上一致：命中即拒绝，绝不静默回落到内置 Go 传输层。
-func (m *PluginManager) MissingOpenAIOAuthPluginBinding(account *Account) bool {
-	return m.requiresOpenAIOAuthPlugin(account) && !m.ShouldRouteOpenAIOAuth(account)
-}
-
-// useHTTPForOpenAIOAuthPlugin keeps both ingress paths on the HTTP transport
-// whenever the account uses the plugin or must use it. RoundTrip enforces the
-// requirement again against the route in effect when the request is sent.
-func (m *PluginManager) useHTTPForOpenAIOAuthPlugin(account *Account) bool {
-	m.warnOpenAIOAuthPluginFallback(account)
-	return m.requiresOpenAIOAuthPlugin(account) || m.ShouldRouteOpenAIOAuth(account)
-}
-
-// openAIOAuthFallbackWarned 记录已就「回落内置传输层」告警过的账号，避免每请求刷日志。
-var openAIOAuthFallbackWarned sync.Map
-
-// warnOpenAIOAuthPluginFallback 在账号未命中插件绑定、因而回落内置 Go 传输层时告警一次。
-//
-// plugins.require_openai_oauth_plugin 默认为 false：插件安装后若没有账号命中绑定，
-// 从外部看与「没装插件」完全无法区分，P0 级的传输层伪装会在无人察觉的情况下失效。
-// 这里把回落变成可观测事件，而不是擅自翻转默认值去打破既有部署的可用性。
-func (m *PluginManager) warnOpenAIOAuthPluginFallback(account *Account) {
-	if m == nil || m.cfg == nil || account == nil || !account.IsOpenAIOAuth() {
-		return
-	}
-	if m.cfg.Plugins.RequireOpenAIOAuthPlugin || m.ShouldRouteOpenAIOAuth(account) {
-		return
-	}
-	if _, loaded := openAIOAuthFallbackWarned.LoadOrStore(account.ID, struct{}{}); loaded {
-		return
-	}
-	slog.Warn("openai_oauth_plugin_fallback",
-		"account_id", account.ID,
-		"reason", "账号未命中 OpenAI OAuth 出站插件绑定，回落内置 Go 传输层",
-		"hint", "绑定该账号到插件，或设置 plugins.require_openai_oauth_plugin=true 强制失败",
-	)
-}
-
 // ShouldRouteOpenAIOAuth 判断该账号是否命中当前 OpenAI OAuth 插件绑定。
+// WebSocket 入口用它把命中的账号切换到 HTTP Bridge，避免绕过 v1 HTTP 插件协议。
 func (m *PluginManager) ShouldRouteOpenAIOAuth(account *Account) bool {
-	return m.openAIOAuthPluginRoute(account) != nil
-}
-
-func (m *PluginManager) openAIOAuthPluginRoute(account *Account) *pluginRoute {
-	if m == nil || account == nil || !account.IsOpenAIOAuth() {
-		return nil
+	if m == nil || account == nil || account.Platform != PlatformOpenAI || account.Type != AccountTypeOAuth {
+		return false
 	}
 	route := m.route.Load()
-	if route == nil || int(stablePluginBucket(account.ID)) >= route.rolloutPercent {
-		return nil
-	}
-	return route
+	return route != nil && route.rolloutPercent > 0 && int(stablePluginBucket(account.ID)) < route.rolloutPercent
 }
 
 func (m *PluginManager) markRuntimeUnavailable(failedRoute *pluginRoute, message string) error {

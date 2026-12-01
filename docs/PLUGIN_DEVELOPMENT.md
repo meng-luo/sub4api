@@ -171,7 +171,7 @@ plugins:
     my-publisher-v1: "BASE64_ED25519_PUBLIC_KEY"
 ```
 
-`trusted_publishers` 是宿主唯一的信任来源（宿主不再内置任何发布者公钥），`signature.json` 中的 `key_id` 必须与配置键完全一致。密钥轮换时先把新公钥加入宿主配置，再发布新签名包，最后再移除旧密钥。
+`trusted_publishers` 是在宿主内置官方公钥之外追加的信任来源，不能覆盖内置公钥。`signature.json` 中的 `key_id` 必须与配置键完全一致。密钥轮换时先发布包含新公钥的宿主配置或版本，再发布新签名包，最后再停用旧密钥。
 
 开发阶段如需使用未签名包，只应在隔离的本地环境临时设置 `plugins.allow_unsigned: true`，测试完成后立即恢复为 `false`。
 
@@ -199,27 +199,7 @@ SUB2API_TEST_PLUGIN_PACKAGE=plugins/my-openai-plugin/dist/my-openai-plugin.s2plu
 
 安装后先保持停用，确认清单兼容性、签名和诊断结果，再按账号灰度启用。API Key 账号和未命中灰度的 OAuth 账号继续走 Sub2API 原有路径。
 
-## 9. 随镜像分发插件包
-
-仓库自带的 `backend/pluginimpl/openaitransport` 已接入构建链，不需要在部署机上单独编译：
-
-```bash
-make plugin-package        # 当前平台
-make plugin-package-all    # darwin/linux × amd64/arm64
-```
-
-`Dockerfile` 在 backend 构建阶段按目标架构出包（`linux-<arch>`），产物在镜像内 `/app/plugin-packages/`：
-
-```bash
-# 已签名包：私钥通过 build secret 传入，且必须显式 PLUGIN_SIGN=1
-docker buildx build --load --no-cache-filter plugin-signing --build-arg PLUGIN_SIGN=1 \
-  --secret id=plugin_signing_key,src="$HOME/.sub4api/plugin-signing.key" -t sub2api:prod .
-docker create --name pkg sub2api:prod && docker cp pkg:/app/plugin-packages/sub4api-openai-transport-0.1.0.s2plugin . && docker rm pkg
-```
-
-`PLUGIN_SIGN=0` 是默认值，产出的未签名包可在启用 `plugins.allow_unsigned: true` 的调试环境安装。`PLUGIN_SIGN=1` 需要提供私钥 secret。签名构建用 `--no-cache-filter plugin-signing` 重新执行签名，密钥轮换时仍可复用编译产物。CI 根据仓库 secret `PLUGIN_SIGNING_KEY` 决定是否签名。`PLUGIN_VERSION` 可用 `--build-arg` 覆盖，独立于宿主的 `VERSION`。
-
-## 10. 发布前检查清单
+## 9. 发布前检查清单
 
 - 插件版本与 `GetInfo` 返回值一致；
 - `requires.sub2api` 覆盖范围经过验证，没有未经测试的破坏性版本；
@@ -231,7 +211,7 @@ docker create --name pkg sub2api:prod && docker cp pkg:/app/plugin-packages/sub4
 - 配置切换、请求取消、响应关闭和错误重试语义经过测试；
 - 发布说明包含升级、停用、回滚和兼容版本信息。
 
-## 11. 常见问题
+## 10. 常见问题
 
 | 现象 | 排查方向 |
 | --- | --- |
@@ -242,12 +222,12 @@ docker create --name pkg sub2api:prod && docker cp pkg:/app/plugin-packages/sub4
 | 保存后配置未生效 | 查看 `ValidateConfig`、`ApplyConfig` 返回的规范化配置和诊断信息。 |
 | 请求失败后重复执行 | 检查 `ForwardResponseError.request_sent` 是否准确反映请求是否可能已发出。 |
 
-## 12. 需要扩展能力时
+## 11. 需要扩展能力时
 
 如果新插件需要支持其他 Provider、其他账号类型或新的消息字段，应先扩展并版本化公开协议，再由宿主增加能力匹配和生命周期处理。不要仅通过清单声明一个宿主尚未实现的能力。这样可以让旧插件继续运行，也能让新宿主明确拒绝不兼容的插件。
 
 Sub2API 后续会持续补充更多 Provider 的插件适配说明，包括能力标识、请求和响应契约、配置字段、UI Bridge 使用方式、版本兼容要求以及测试清单。本文会随着这些能力的落地继续更新，Provider 专属章节会放在本节之后。
 
-## 13. 示例仓库预留
+## 12. 示例仓库预留
 
 后续计划提供独立的插件示例仓库，用于存放可复用的运行时骨架、UI 组件、打包工具和各 Provider 的最小实现。目前示例仓库尚未准备完成，因此暂不提供地址；正式发布后会在这里补充仓库地址、适用的 Sub2API 版本、示例插件版本和构建说明。

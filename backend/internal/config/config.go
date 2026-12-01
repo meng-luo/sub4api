@@ -171,16 +171,12 @@ func (c *MCPConfig) Validate() error {
 // PluginConfig 控制管理员手动上传的本地进程插件。
 // 默认不包含插件，也不允许安装未签名插件；TrustedPublishers 用于追加第三方发布者。
 type PluginConfig struct {
-	DataDir           string            `mapstructure:"data_dir"`
-	AllowUnsigned     bool              `mapstructure:"allow_unsigned"`
-	TrustedPublishers map[string]string `mapstructure:"trusted_publishers"`
-	// RequireOpenAIOAuthPlugin 为 true 时，OpenAI OAuth 账号若未命中出站插件绑定，
-	// 直接拒绝请求而不是静默回落到内置 Go 传输层。用于避免同一批账号在网络上
-	// 呈现两种不同的客户端指纹。
-	RequireOpenAIOAuthPlugin bool  `mapstructure:"require_openai_oauth_plugin"`
-	MaxUploadBytes           int64 `mapstructure:"max_upload_bytes"`
-	MaxUncompressedBytes     int64 `mapstructure:"max_uncompressed_bytes"`
-	StartTimeoutSeconds      int   `mapstructure:"start_timeout_seconds"`
+	DataDir              string            `mapstructure:"data_dir"`
+	AllowUnsigned        bool              `mapstructure:"allow_unsigned"`
+	TrustedPublishers    map[string]string `mapstructure:"trusted_publishers"`
+	MaxUploadBytes       int64             `mapstructure:"max_upload_bytes"`
+	MaxUncompressedBytes int64             `mapstructure:"max_uncompressed_bytes"`
+	StartTimeoutSeconds  int               `mapstructure:"start_timeout_seconds"`
 }
 
 type LogConfig struct {
@@ -2642,7 +2638,6 @@ func setDefaults() {
 	// 本地进程插件。插件必须由管理员手动上传，项目默认不携带任何插件能力。
 	viper.SetDefault("plugins.data_dir", "")
 	viper.SetDefault("plugins.allow_unsigned", false)
-	viper.SetDefault("plugins.require_openai_oauth_plugin", false)
 	viper.SetDefault("plugins.trusted_publishers", map[string]string{})
 	viper.SetDefault("plugins.max_upload_bytes", int64(128*1024*1024))
 	viper.SetDefault("plugins.max_uncompressed_bytes", int64(256*1024*1024))

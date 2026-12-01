@@ -66,9 +66,7 @@ ENV GOPROXY=${GOPROXY}
 ENV GOSUMDB=${GOSUMDB}
 
 # Install build dependencies
-# bash/python3/zip/py3-cryptography 供 pluginimpl 的打包脚本生成 .s2plugin
-# （清单哈希 + 可选 Ed25519 签名）。仅构建阶段需要，不进最终镜像。
-RUN apk add --no-cache git ca-certificates tzdata bash python3 zip py3-cryptography
+RUN apk add --no-cache git ca-certificates tzdata
 
 WORKDIR /app/backend
 
@@ -98,30 +96,6 @@ RUN --mount=type=cache,id=sub2api-gomod,target=/go/pkg/mod \
     -trimpath \
     -o /app/sub2api \
     ./cmd/server
-
-# Build the self-hosted OpenAI transport plugin package (.s2plugin) for the same
-# target arch, so the image ships an installable artifact instead of requiring a
-# manual build on the deploy host.
-ARG PLUGIN_VERSION=0.1.0
-RUN --mount=type=cache,id=sub2api-gomod,target=/go/pkg/mod \
-    --mount=type=cache,id=sub2api-gobuild,target=/root/.cache/go-build \
-    VERSION="${PLUGIN_VERSION}" OUT=/app/plugin-dist \
-    bash ./pluginimpl/openaitransport/package/build.sh "linux-${TARGETARCH:-$(go env GOARCH)}"
-
-# BuildKit excludes secret contents from its cache key. Use
-# --no-cache-filter plugin-signing for signed builds to keep signing fresh
-# while reusing the compiled unsigned package.
-FROM backend-builder AS plugin-signing
-ARG PLUGIN_SIGN=0
-RUN --mount=type=secret,id=plugin_signing_key,required=false \
-    if [ "${PLUGIN_SIGN}" = "1" ]; then \
-        if [ ! -s /run/secrets/plugin_signing_key ]; then \
-            echo "PLUGIN_SIGN=1 但未提供 build secret plugin_signing_key" >&2; exit 1; \
-        fi; \
-        python3 ./pluginimpl/openaitransport/package/sign.py \
-            "/app/plugin-dist/sub4api-openai-transport-${PLUGIN_VERSION}.s2plugin" \
-            /run/secrets/plugin_signing_key; \
-    fi
 
 # -----------------------------------------------------------------------------
 # Stage 3: PostgreSQL Client (version-matched with docker-compose)
@@ -167,10 +141,6 @@ WORKDIR /app
 # Copy binary/resources with ownership to avoid extra full-layer chown copy
 COPY --from=backend-builder --chown=sub2api:sub2api /app/sub2api /app/sub2api
 COPY --from=backend-builder --chown=sub2api:sub2api /app/backend/resources /app/resources
-
-# 插件包产物（.s2plugin + 解包目录）。安装：管理页 → 插件 → 上传，
-# 或用 docker cp 从容器取出。
-COPY --from=plugin-signing --chown=sub2api:sub2api /app/plugin-dist/ /app/plugin-packages/
 
 # Create data directory
 RUN mkdir -p /app/data && chown sub2api:sub2api /app /app/data
