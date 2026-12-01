@@ -60,7 +60,7 @@ const (
 	openAIUpstreamEndpointContextKey   = "openai_actual_upstream_endpoint"
 	// codexCLIVersion 是网关声明的内置兜底版本，供 User-Agent 和 version 头使用。
 	// 此版本应覆盖内置模型的最低版本要求，例如 gpt-6.2-astra 要求 0.166.0。
-	codexCLIVersion = "0.171.0"
+	codexCLIVersion = "0.172.0"
 	// Codex 限额快照仅用于后台展示/诊断，不需要每个成功请求都立即落库。
 	openAICodexSnapshotPersistMinInterval = 30 * time.Second
 	// 配额自动暂停时，超过该时长仍未刷新的 used% 快照视为陈旧，不再据此暂停账号。

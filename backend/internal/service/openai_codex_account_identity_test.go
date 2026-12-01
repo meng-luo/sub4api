@@ -451,3 +451,36 @@ func TestCodexAccountIdentityKeepsParentThreadReferenceConsistent(t *testing.T) 
 	require.Equal(t, uuid.Version(7), parsed.Version())
 	require.NotEqual(t, headers.Get("thread-id"), scopedHeader)
 }
+
+func TestCodexAccountIdentityClientMetadataRawUsesLastDuplicateRootKeys(t *testing.T) {
+	const (
+		staleThread = "01a2064b-8ab7-75c3-8517-bd9271690000"
+		realThread  = "01a2064b-8ab7-75c3-8517-bd927169a05a"
+	)
+	body := []byte(`{"client_metadata":{"session_id":"` + staleThread + `"},"client_metadata":{"session_id":"` + realThread + `","thread_id":"` + realThread + `"},"prompt_cache_key":"` + staleThread + `","prompt_cache_key":"` + realThread + `"}`)
+	account := &Account{ID: 11, Platform: PlatformOpenAI, Type: AccountTypeOAuth,
+		Credentials: map[string]any{"chatgpt_account_id": "chatgpt-account-11", "chatgpt_user_id": "user-11"}}
+
+	scoped, changed, err := applyCodexAccountIdentityClientMetadataRaw(body, account, 77, realThread)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.True(t, json.Valid(scoped))
+
+	cmCount, cacheKeyCount := 0, 0
+	gjson.ParseBytes(scoped).ForEach(func(key, _ gjson.Result) bool {
+		switch key.Str {
+		case "client_metadata":
+			cmCount++
+		case "prompt_cache_key":
+			cacheKeyCount++
+		}
+		return true
+	})
+	require.Equal(t, 1, cmCount)
+	require.Equal(t, 1, cacheKeyCount)
+
+	wantThread := scopeCodexAccountIdentityValue(account, 77, "thread", realThread)
+	require.Equal(t, wantThread, gjson.GetBytes(scoped, "client_metadata.session_id").String())
+	require.Equal(t, wantThread, gjson.GetBytes(scoped, "client_metadata.thread_id").String())
+	require.Equal(t, wantThread, gjson.GetBytes(scoped, "prompt_cache_key").String())
+}

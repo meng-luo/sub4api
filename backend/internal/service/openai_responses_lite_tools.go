@@ -419,6 +419,9 @@ func openAIResponsesLiteToolsPayloadIsCanonical(body []byte) (bool, error) {
 			return false, nil
 		}
 		if instructions.Type != gjson.String {
+			if !gjson.ValidBytes(body) {
+				return false, nil
+			}
 			return false, newOpenAIResponsesLiteValidationError("instructions", "responses Lite requires instructions to be a string")
 		}
 		if instructions.String() != "" {
@@ -432,6 +435,9 @@ func openAIResponsesLiteToolsPayloadIsCanonical(body []byte) (bool, error) {
 	}
 	parallel := gjson.GetBytes(body, "parallel_tool_calls")
 	if parallel.Raw != "" && parallel.Type != gjson.True && parallel.Type != gjson.False {
+		if !gjson.ValidBytes(body) {
+			return false, nil
+		}
 		return false, newOpenAIResponsesLiteValidationError("parallel_tool_calls", "responses Lite requires parallel_tool_calls to be a boolean")
 	}
 	// ensureOpenAIResponsesLiteParallelToolCalls 只在已显式为 false 时不动。
@@ -440,10 +446,17 @@ func openAIResponsesLiteToolsPayloadIsCanonical(body []byte) (bool, error) {
 	}
 	reasoning := gjson.GetBytes(body, "reasoning")
 	if reasoning.Raw != "" && reasoning.Type != gjson.Null && !reasoning.IsObject() {
+		if !gjson.ValidBytes(body) {
+			return false, nil
+		}
 		return false, newOpenAIResponsesLiteValidationError("reasoning", "responses Lite requires reasoning to be an object")
 	}
 	// ensureOpenAIResponsesLiteReasoningContext 在缺失或 context 非 all_turns 时改写。
 	if reasoning.Type != gjson.JSON || reasoning.Get("context").String() != "all_turns" {
+		return false, nil
+	}
+	// 放行快速路径前必须确认整包 JSON 合法，避免畸形请求绕过解码校验直达上游。
+	if !gjson.ValidBytes(body) {
 		return false, nil
 	}
 	return true, nil
@@ -469,7 +482,10 @@ func normalizeOpenAIResponsesLiteToolsPayload(body []byte) ([]byte, bool, error)
 	// Preserve untouched request fields verbatim, including unknown extensions
 	// and large integers. Do not reorder/rebuild the request for CLI cosmetics.
 	fields := []string{"input", "tools", "instructions", "reasoning", "parallel_tool_calls"}
+	rootView := parseRawJSONView(body)
 	before := make(map[string][]byte, len(fields))
+	repeatedFields := make(map[string]bool, len(fields))
+	hasRepeatedField := false
 	for _, field := range fields {
 		if value, exists := requestBody[field]; exists {
 			encoded, err := marshalOpenAIUpstreamJSON(value)
@@ -478,22 +494,26 @@ func normalizeOpenAIResponsesLiteToolsPayload(body []byte) ([]byte, bool, error)
 			}
 			before[field] = encoded
 		}
+		if _, repeated := lastJSONObjectField(rootView, field); repeated {
+			repeatedFields[field] = true
+			hasRepeatedField = true
+		}
 	}
 	changed, err := normalizeOpenAIResponsesLiteTools(requestBody)
-	if err != nil || !changed {
+	if err != nil || (!changed && !hasRepeatedField) {
 		return body, false, err
 	}
 	updated := body
 	for _, field := range fields {
 		value, exists := requestBody[field]
 		if !exists {
-			if _, existed := before[field]; existed {
+			if _, existed := before[field]; existed || repeatedFields[field] {
 				updated, err = deleteRootJSONField(updated, field)
 			}
 		} else {
 			var encoded []byte
 			encoded, err = marshalOpenAIUpstreamJSON(value)
-			if err == nil && !bytes.Equal(before[field], encoded) {
+			if err == nil && (repeatedFields[field] || !bytes.Equal(before[field], encoded)) {
 				updated, err = setRootJSONField(updated, field, encoded)
 			}
 		}
@@ -509,8 +529,9 @@ func normalizeOpenAIResponsesLiteParallelToolCallsPayload(body []byte) ([]byte, 
 	if err := decodeOpenAIJSONUseNumber(body, &requestBody); err != nil {
 		return body, false, fmt.Errorf("decode responses Lite request body: %w", err)
 	}
+	_, repeated := lastJSONObjectField(parseRawJSONView(body), "parallel_tool_calls")
 	changed, err := ensureOpenAIResponsesLiteParallelToolCalls(requestBody, false)
-	if err != nil || !changed {
+	if err != nil || (!changed && !repeated) {
 		return body, false, err
 	}
 	updated, err := setRootJSONField(body, "parallel_tool_calls", []byte("false"))

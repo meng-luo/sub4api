@@ -317,7 +317,7 @@ func defaultCodexRequestCompression() codexRequestCompression {
 }
 
 // codexRequestCompression 由全局配置解析压缩策略；服务或配置缺失时回落默认值，
-// 零值 Config 同样按默认（by_size + 8 MiB）处理。
+// 零值 Config 同样按默认（by_size + 256 KiB）处理。
 func (s *httpUpstreamService) codexRequestCompression() codexRequestCompression {
 	if s == nil || s.cfg == nil {
 		return defaultCodexRequestCompression()

@@ -32,6 +32,8 @@ func TestCLICurrentVersionMatchesDefaultUserAgent(t *testing.T) {
 	}
 	require.Equal(t, CLICurrentVersion, version,
 		"DefaultHeaders User-Agent version must match CLICurrentVersion")
+	require.Equal(t, "true", DefaultHeaders()["Anthropic-Dangerous-Direct-Browser-Access"],
+		"official Claude Code CLI sends anthropic-dangerous-direct-browser-access: true alongside X-Stainless-Runtime: node")
 }
 
 // TestCLICurrentVersionSatisfiesFable51Gate 锁定伪装版本不低于 claude-fable-5-1

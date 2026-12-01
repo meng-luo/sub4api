@@ -268,8 +268,20 @@ func (d *HTTPProxyDialer) dialTunnel(ctx context.Context, addr string) (tunnel n
 		return nil, fmt.Errorf("proxy CONNECT failed: %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	slog.Debug("tls_fingerprint_http_proxy_tunnel_established")
+	if br.Buffered() > 0 {
+		return &bufferedConn{Conn: conn, r: br}, nil
+	}
 	return conn, nil
 }
+
+// bufferedConn preserves bytes already read into bufio.Reader during the HTTP
+// CONNECT response before handing the tunnel to TLS.
+type bufferedConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (c *bufferedConn) Read(p []byte) (int, error) { return c.r.Read(p) }
 
 // DialTLSContext establishes a TLS connection with the configured fingerprint.
 // This method is designed to be used as http.Transport.DialTLSContext.

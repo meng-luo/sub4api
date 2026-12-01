@@ -61,6 +61,64 @@ func withoutDuplicateRootJSONField(body []byte, field string) []byte {
 	return removeRootJSONFieldMembers(body, object, field, true)
 }
 
+// keepLastRootJSONField drops earlier shadowed occurrences of field on the root
+// object so nested edits (e.g. "reasoning.effort") apply to the effective last member.
+func keepLastRootJSONField(body []byte, field string) []byte {
+	object := parseRawJSONView(body)
+	if !jsonObjectFieldMayRepeat(object, field) {
+		return body
+	}
+	var lastKeyIndex int
+	count := 0
+	object.ForEach(func(key, _ gjson.Result) bool {
+		if key.Str == field {
+			lastKeyIndex = key.Index
+			count++
+		}
+		return true
+	})
+	if count <= 1 {
+		return body
+	}
+	var out []byte
+	cursor, lastKeptEnd := 0, -1
+	removeStart, removeEnd := -1, 0
+	object.ForEach(func(key, value gjson.Result) bool {
+		valueEnd := value.Index + len(value.Raw)
+		if key.Str == field && key.Index != lastKeyIndex {
+			if out == nil {
+				out = make([]byte, 0, len(body)-(valueEnd-key.Index))
+			}
+			if removeStart < 0 {
+				removeStart = key.Index
+				if lastKeptEnd >= 0 {
+					removeStart = lastKeptEnd
+				}
+			}
+			removeEnd = valueEnd
+			return true
+		}
+		if removeStart >= 0 {
+			out = append(out, body[cursor:removeStart]...)
+			cursor = removeEnd
+			if lastKeptEnd < 0 {
+				cursor = key.Index
+			}
+			removeStart = -1
+		}
+		lastKeptEnd = valueEnd
+		return true
+	})
+	if out == nil {
+		return body
+	}
+	if removeStart >= 0 {
+		out = append(out, body[cursor:removeStart]...)
+		cursor = removeEnd
+	}
+	return append(out, body[cursor:]...)
+}
+
 func deleteRootJSONField(body []byte, field string) ([]byte, error) {
 	object := parseRawJSONView(body)
 	value, repeated := lastJSONObjectField(object, field)

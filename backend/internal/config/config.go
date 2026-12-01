@@ -1570,8 +1570,9 @@ type GatewayOpenAIWSConfig struct {
 	// 为空时回落 DefaultOpenAIWSCompression（context_takeover），升级前后行为一致。
 	IngressCompression string `mapstructure:"ingress_compression"`
 	// UpstreamCompression: 本服务 → 上游（chatgpt.com）这条腿的 permessage-deflate 策略。
-	// 这是唯一真正跨公网的链路，压缩理论上省下的下行字节最多；但真实 Codex 客户端是否
-	// 在 WS 握手中声明 permessage-deflate 仍需抓包确认，改动前请先核对握手特征。
+	// 这是唯一真正跨公网的链路，压缩省下的下行字节最多；实测官方 Codex CLI（0.172.0）
+	// WS 握手确携带 `sec-websocket-extensions: permessage-deflate; client_max_window_bits`，
+	// 因此默认 context_takeover 与官方客户端一致，不建议在公网场景改为 disabled。
 	// 为空时回落 DefaultOpenAIWSCompression（context_takeover）。
 	UpstreamCompression string `mapstructure:"upstream_compression"`
 

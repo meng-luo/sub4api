@@ -144,19 +144,17 @@ func DefaultHeaders() map[string]string {
 		"X-Stainless-Arch":            StainlessArch,
 		"X-Stainless-Runtime":         StainlessRuntime,
 		"X-Stainless-Runtime-Version": StainlessRuntimeVersion,
-		"X-Stainless-Retry-Count":     "0",
-		"X-Stainless-Timeout":         "600",
-		"X-App":                       "cli",
+		"X-Stainless-Retry-Count":                   "0",
+		"X-Stainless-Timeout":                       "600",
+		"X-App":                                     "cli",
+		"Anthropic-Dangerous-Direct-Browser-Access": "true",
 	}
 }
 
-// BrowserAccessHeaderName 是 SDK 仅在浏览器环境下注入的 CORS 预检豁免头。
-//
-// 真实 claude-cli 跑在 Node/Bun 上，anthropic-sdk-typescript 的
-// dangerouslyAllowBrowser 从未开启，因此这个头在官方 CLI 流量里根本不存在。
-// 带着它 + X-Stainless-Runtime: node 是自相矛盾的组合，比不带更可疑，所以
-// 伪装路径一律不注入。header 白名单仍保留该名字，以便下游真实浏览器客户端
-// 透传自己的值。
+// BrowserAccessHeaderName 是 @anthropic-ai/sdk 在 dangerouslyAllowBrowser: true 时
+// 注入的请求头名。实测官方 Claude Code CLI（2.1.333 / @anthropic-ai/sdk 0.128.0）
+// 显式开启 dangerouslyAllowBrowser: true，因此在 Node/Bun 环境下仍与
+// X-Stainless-Runtime: node 一同发送该头。
 const BrowserAccessHeaderName = "anthropic-dangerous-direct-browser-access"
 
 // Model 表示一个 Claude 模型

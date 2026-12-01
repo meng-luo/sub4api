@@ -124,6 +124,16 @@ func TestOpenAIRequestPatches_ReplaceDuplicateRootKeys(t *testing.T) {
 	require.Equal(t, `{"model":"mapped","opaque":1,"opaque":2}`, string(got))
 }
 
+func TestOpenAIRequestPatches_NestedEditOnDuplicateRootParentTargetsLastMember(t *testing.T) {
+	body := []byte(`{"model":"old","reasoning":{"effort":"low","stale":true},"reasoning":{"effort":"high","opaque":1}}`)
+	patches := []openAIRequestPatch{{path: "model", value: "mapped"}, {path: "reasoning.effort", value: "none"}}
+	view := requestViewWithPatches(body, patches)
+	require.False(t, view.canBatchPatches(), "duplicate root parent for nested patch must bail out of ojson.Doc batching")
+	got, err := view.ApplyPatches(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, `{"model":"mapped","reasoning":{"effort":"none","opaque":1}}`, string(got))
+}
+
 func repeatedNestedOpenAIRequestPatchFixture() ([]byte, []openAIRequestPatch) {
 	body := []byte(`{"model":"old","reasoning":{"effort":"low","opaque":"` + strings.Repeat("a", 1<<20) + `"},"input":[]}`)
 	return body, []openAIRequestPatch{

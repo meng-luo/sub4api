@@ -826,3 +826,44 @@ func TestNormalizeOpenAIResponsesLiteToolsPayload_NonArrayToolsStillRejected(t *
 	_, _, err := normalizeOpenAIResponsesLiteToolsPayload(body)
 	require.ErrorContains(t, err, "responses Lite requires tools to be an array")
 }
+
+func TestNormalizeOpenAIResponsesLiteToolsPayload_RejectsMalformedJSONOnCanonicalFastPath(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"trailing garbage after canonical fields", `{"parallel_tool_calls":false,"reasoning":{"context":"all_turns"},BROKEN`},
+		{"unclosed object with canonical fields", `{"parallel_tool_calls":false,"reasoning":{"context":"all_turns"}`},
+		{"malformed json with invalid field type", `{"parallel_tool_calls":"yes","reasoning":{"context":"all_turns"},BROKEN`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := normalizeOpenAIResponsesLiteToolsPayload([]byte(tc.body))
+			require.Error(t, err)
+			require.ErrorContains(t, err, "decode responses Lite request body")
+		})
+	}
+}
+
+func TestNormalizeOpenAIResponsesLiteToolsPayload_DeduplicatesRootFieldsWhenLastAlreadyCanonical(t *testing.T) {
+	t.Run("oauth path", func(t *testing.T) {
+		body := []byte(`{"parallel_tool_calls":true,"parallel_tool_calls":false,"reasoning":{"context":"other"},"reasoning":{"context":"all_turns"},"input":[]}`)
+		updated, changed, err := normalizeOpenAIResponsesLiteToolsPayload(body)
+		require.NoError(t, err)
+		require.True(t, changed)
+		require.True(t, json.Valid(updated))
+		require.Equal(t, 1, countRootJSONKey(updated, "parallel_tool_calls"))
+		require.Equal(t, "false", gjson.GetBytes(updated, "parallel_tool_calls").Raw)
+		require.Equal(t, 1, countRootJSONKey(updated, "reasoning"))
+		require.Equal(t, "all_turns", gjson.GetBytes(updated, "reasoning.context").String())
+	})
+
+	t.Run("api key path", func(t *testing.T) {
+		body := []byte(`{"parallel_tool_calls":true,"parallel_tool_calls":false,"input":[]}`)
+		updated, changed, err := normalizeOpenAIResponsesLiteParallelToolCallsPayload(body)
+		require.NoError(t, err)
+		require.True(t, changed)
+		require.True(t, json.Valid(updated))
+		require.Equal(t, 1, countRootJSONKey(updated, "parallel_tool_calls"))
+		require.Equal(t, "false", gjson.GetBytes(updated, "parallel_tool_calls").Raw)
+	})
+}

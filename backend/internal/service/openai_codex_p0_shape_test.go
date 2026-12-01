@@ -83,9 +83,9 @@ func TestCodexTurnMetadataShapeSynthesizesOfficialKeys(t *testing.T) {
 	}
 	require.ElementsMatch(t, codexOfficialTurnMetadataKeys, keys, "键集合必须与官方实测 21 键一致")
 
-	// 与旧文档不同的两处实测值。
+	// 与旧文档不同的实测值：codex_cli_rs 默认 turn_trigger 为 user，避免与 originator 矛盾。
 	require.Equal(t, false, metadata["node_repl_disabled"])
-	require.Equal(t, "exec", metadata["turn_trigger"])
+	require.Equal(t, "user", metadata["turn_trigger"])
 	require.Equal(t, "/root", metadata["agent_name"])
 	require.Equal(t, "new", metadata["history_initialization"])
 	require.Equal(t, "user", metadata["thread_source"])
@@ -224,12 +224,29 @@ func TestCodexVersionHeaderSwitch(t *testing.T) {
 		require.Equal(t, resolveCodexOutboundIdentity("").version, h.Get("version"))
 	})
 
-	t.Run("websocket keeps client value when disabled", func(t *testing.T) {
+	t.Run("websocket drops version when disabled and keeps when enabled", func(t *testing.T) {
 		SetCodexEmitVersionHeader(false)
 		h := make(http.Header)
 		h.Set("version", "1.2.3")
 		projectCodexOutboundHeaders(h, true)
-		require.Equal(t, "1.2.3", h.Get("version"), "WS 名单不含 version")
+		require.Empty(t, h.Get("version"), "关闭 emit_version_header 时 WS 同样削平 version 头")
+
+		SetCodexEmitVersionHeader(true)
+		t.Cleanup(func() { SetCodexEmitVersionHeader(false) })
+		h2 := make(http.Header)
+		h2.Set("version", "1.2.3")
+		projectCodexOutboundHeaders(h2, true)
+		require.Equal(t, "1.2.3", h2.Get("version"), "打开 emit_version_header 时 WS 保留 version 头")
+	})
+
+	t.Run("exec user agent synthesizes exec turn_trigger", func(t *testing.T) {
+		account := newCodexMetadataShapeAccount()
+		account.Credentials["user_agent"] = "codex_exec/0.172.0 (Mac OS 27.2.0; arm64) dumb (codex_exec; 0.172.0)"
+		metadata := map[string]any{"turn_id": "t-exec"}
+		_, err := ensureCodexMetadataShapeDefaults(metadata, map[string]any{}, []byte(`{"model":"old","model":"gpt-5.4"}`), account, false, "")
+		require.NoError(t, err)
+		require.Equal(t, "exec", metadata["turn_trigger"])
+		require.Equal(t, "gpt-5.4", metadata["model"], "duplicate root model must use last-member semantics")
 	})
 }
 

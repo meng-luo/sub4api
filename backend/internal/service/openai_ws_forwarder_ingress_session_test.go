@@ -1266,7 +1266,7 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_CodexHandshakeId
 			checkReconnect                                                   bool
 		}{
 			{name: "no declaration", wantTrigger: "exec", wantOriginator: "codex_cli_rs"},
-			{name: "blank frame without header", frameMetadata: `{"turn_trigger":" \t "}`, wantTrigger: "exec", wantOriginator: "codex_cli_rs"},
+			{name: "blank frame without header", frameMetadata: `{"turn_trigger":" \t "}`, wantTrigger: "user", wantOriginator: "codex_cli_rs"},
 			{name: "header fallback", headerMetadata: `{"turn_trigger":"user"}`, frameMetadata: `{}`, wantTrigger: "user", wantOriginator: "codex_cli_rs"},
 			{name: "blank frame falls back to header", headerMetadata: `{"turn_trigger":"user"}`, frameMetadata: `{"turn_trigger":""}`, wantTrigger: "user", wantOriginator: "codex_cli_rs"},
 			{name: "header exec", headerMetadata: `{"turn_trigger":"exec"}`, wantTrigger: "exec", wantOriginator: codexExecOriginator},

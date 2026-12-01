@@ -3,8 +3,11 @@
 package tlsfingerprint
 
 import (
+	"bufio"
 	"context"
+	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"testing"
 	"time"
@@ -50,4 +53,34 @@ func TestDialTLSContextTimesOutWhenPeerStalls(t *testing.T) {
 			require.NoError(t, ctx.Err(), "the dialer must enforce its own timeout")
 		})
 	}
+}
+
+func TestHTTPProxyDialTunnelPreservesBufferedBytesAfterConnect(t *testing.T) {
+	t.Parallel()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+
+	const trailing = "coalesced-tls-bytes"
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		if _, readErr := http.ReadRequest(bufio.NewReader(conn)); readErr != nil {
+			return
+		}
+		_, _ = io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n"+trailing)
+	}()
+
+	d := NewHTTPProxyDialer(nil, &url.URL{Scheme: "http", Host: listener.Addr().String()})
+	tunnel, err := d.dialTunnel(t.Context(), "api.anthropic.com:443")
+	require.NoError(t, err)
+	defer func() { _ = tunnel.Close() }()
+
+	got := make([]byte, len(trailing))
+	_, err = io.ReadFull(tunnel, got)
+	require.NoError(t, err)
+	require.Equal(t, trailing, string(got))
 }

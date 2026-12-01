@@ -1223,8 +1223,8 @@ func stripAnthropicMessageOutputConfigUnlessBeta(body []byte, anthropicBetaHeade
 		anthropicBetaTokensContains(anthropicBetaHeader, claude.BetaPerTurnControl) {
 		return body, false
 	}
-	// 快速路径：body 中不含 output_config 字面量时无需解析。
-	if !bytes.Contains(body, []byte("output_config")) {
+	// 快速路径：body 中不含 output_config 字面量且无 \uXXXX 转义时无需解析。
+	if !bytes.Contains(body, []byte("output_config")) && !hasJSONUnicodeEscape(body) {
 		return body, false
 	}
 	msgsRes := lastRootJSONField(body, "messages")
@@ -1259,8 +1259,8 @@ func stripAnthropicMessageOutputConfigUnlessBeta(body []byte, anthropicBetaHeade
 		changed = true
 
 		// 空正文的 system 控制消息整条删除；其余消息只剥字段。
-		if gjson.GetBytes(msg, "role").String() == "system" &&
-			!anthropicMessageContentHasBody(gjson.GetBytes(msg, "content")) {
+		if lastRootJSONField(msg, "role").String() == "system" &&
+			!anthropicMessageContentHasBody(lastRootJSONField(msg, "content")) {
 			continue
 		}
 		stripped, err := deleteRootJSONField(msg, "output_config")

@@ -684,8 +684,12 @@ func ensureCodexMetadataShapeDefaults(metadata map[string]any, cm map[string]any
 	if kind, _ := metadata["request_kind"].(string); kind == "compaction" {
 		compactionTurn = true
 	}
-	// turn_trigger 与 request_kind 联动：压缩回合是 compaction，常规回合是 exec
-	// （实测 `codex exec` 的取值，旧文档写的 turn 是错的）。
+	sandbox, sandboxMode := codexMetadataSandboxSnapshot()
+	userAgent := codexOutboundUserAgent(account)
+	// turn_trigger 与 request_kind / 出站身份联动：压缩回合是 compaction；
+	// 非压缩常规回合优先沿用显式 fallback，否则与出站 UA 身份保持一致
+	// （codex_exec → exec，交互式 codex_cli_rs → user，避免出现
+	// originator: codex_cli_rs 搭配 turn_trigger: exec 的自相矛盾身份）。
 	if trigger, ok := metadata["turn_trigger"].(string); ok && strings.TrimSpace(trigger) == "" {
 		delete(metadata, "turn_trigger")
 	}
@@ -693,11 +697,11 @@ func ensureCodexMetadataShapeDefaults(metadata map[string]any, cm map[string]any
 		setDefault("turn_trigger", "compaction")
 	} else if turnTriggerFallback != "" && turnTriggerFallback != "compaction" {
 		setDefault("turn_trigger", turnTriggerFallback)
-	} else {
+	} else if strings.HasPrefix(strings.ToLower(userAgent), codexExecOriginator+"/") {
 		setDefault("turn_trigger", "exec")
+	} else {
+		setDefault("turn_trigger", "user")
 	}
-	sandbox, sandboxMode := codexMetadataSandboxSnapshot()
-	userAgent := codexOutboundUserAgent(account)
 	sandbox = resolveCodexSandbox(sandbox, userAgent)
 	if _, exists := metadata["sandbox"]; !exists {
 		metadata["sandbox"] = sandbox
@@ -731,7 +735,7 @@ func ensureCodexMetadataShapeDefaults(metadata map[string]any, cm map[string]any
 // codexMetadataModel 取请求体里的实际模型，不用下游别名（别名是代理侧概念，
 // 官方 metadata 里的 model 是上游模型名）；body 未声明模型时不写该键。
 func codexMetadataModel(body []byte) string {
-	return strings.TrimSpace(gjson.GetBytes(body, "model").String())
+	return strings.TrimSpace(lastRootJSONField(body, "model").String())
 }
 
 // deriveCodexFallbackSessionID 为完全未携带会话信号（无 header、无

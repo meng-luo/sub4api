@@ -1312,11 +1312,15 @@ func (v openAIRequestView) canBatchPatches() bool {
 	root := ojson.Parse(openAIWSPayloadStringView(body))
 	rootEdits := make(map[string]bool, len(v.patches))
 	for _, patch := range v.patches {
-		if !strings.Contains(patch.path, ".") {
+		dot := strings.IndexByte(patch.path, '.')
+		if dot < 0 {
 			rootEdits[patch.path] = false
 			continue
 		}
-		for i := 0; i < len(patch.path); i++ {
+		// Nested edits must also bail out of ojson.Doc if their root container key
+		// is duplicated, since Doc would only edit the first occurrence.
+		rootEdits[patch.path[:dot]] = false
+		for i := dot; i < len(patch.path); i++ {
 			if patch.path[i] != '.' {
 				continue
 			}
@@ -1383,7 +1387,12 @@ func (v openAIRequestView) applyPatchesSequential() ([]byte, error) {
 	body := v.body
 	for _, patch := range v.patches {
 		var err error
-		rootField := !strings.Contains(patch.path, ".") && isOpenAIBatchPatchPath(patch.path)
+		dot := strings.IndexByte(patch.path, '.')
+		simplePath := isOpenAIBatchPatchPath(patch.path)
+		rootField := dot < 0 && simplePath
+		if dot > 0 && simplePath {
+			body = keepLastRootJSONField(body, patch.path[:dot])
+		}
 		switch {
 		case rootField && patch.delete:
 			body, err = deleteRootJSONField(body, patch.path)

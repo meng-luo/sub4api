@@ -367,9 +367,10 @@ func enforceCodexIdentityHeadersWithOriginator(h http.Header, overrideUA, origin
 // 拿它去切换 originator 会把网关自建的探针/诊断请求也变成 codex_exec，破坏已经
 // 钉定 CLI 身份的诊断基线。这里只在请求头或请求体里真实携带时返回非空。
 func codexClientDeclaredTurnTrigger(h http.Header, body []byte) string {
-	embedded := gjson.GetBytes(body, "client_metadata."+openAIWSTurnMetadataHeader)
-	if embedded.Type == gjson.String {
-		return codexClientDeclaredTurnTriggerFromMetadata(h, embedded.String())
+	if cm := lastRootJSONField(body, "client_metadata"); cm.IsObject() {
+		if embedded, _ := lastJSONObjectField(cm, openAIWSTurnMetadataHeader); embedded.Type == gjson.String {
+			return codexClientDeclaredTurnTriggerFromMetadata(h, embedded.String())
+		}
 	}
 	return codexClientDeclaredTurnTriggerFromMetadata(h, "")
 }
@@ -454,6 +455,22 @@ var codexWSNonOfficialHeaders = [...]string{
 	"accept-language",
 }
 
+// codexWSNonOfficialHeadersKeepVersion / DropVersion 与 HTTP 业务路径共用
+// codexEmitVersionHeader 开关：实测官方 Codex CLI（0.172.0）在 WS 握手与 HTTP
+// /responses 均不发送 version 头，关闭开关时一并削平入站携带的 version。
+var (
+	codexWSNonOfficialHeadersKeepVersion = codexWSNonOfficialHeaders[:]
+	codexWSNonOfficialHeadersDropVersion = append(
+		append([]string(nil), codexWSNonOfficialHeaders[:]...), "version")
+)
+
+func codexWSProjectedNonOfficialHeaders() []string {
+	if codexEmitVersionHeader.Load() {
+		return codexWSNonOfficialHeadersKeepVersion
+	}
+	return codexWSNonOfficialHeadersDropVersion
+}
+
 // projectCodexOutboundHeaders 把出站头收口成官方线序：删除官方在该传输上不发的
 // 头，并保证连字符会话头确实存在（官方总是同时发 session-id 与 thread-id）。
 //
@@ -469,7 +486,7 @@ func projectCodexOutboundHeaders(h http.Header, websocket bool) {
 	// HTTP 与 WS 名单长度不同，这里按切片遍历，保留各自完整集合。
 	var nonOfficial []string
 	if websocket {
-		nonOfficial = codexWSNonOfficialHeaders[:]
+		nonOfficial = codexWSProjectedNonOfficialHeaders()
 	} else {
 		nonOfficial = codexHTTPProjectedNonOfficialHeaders()
 	}

@@ -345,3 +345,22 @@ func TestSanitizeBedrockCCFields_StripsFallbacksUnconditionally(t *testing.T) {
 	assert.False(t, gjson.GetBytes(result, "context_management").Exists())
 	assert.True(t, gjson.GetBytes(result, "messages").Exists())
 }
+
+func TestStripAnthropicMessageOutputConfigUnlessBeta_UnicodeEscapeAndDuplicateRole(t *testing.T) {
+	t.Run("strips unicode-escaped output_config", func(t *testing.T) {
+		body := []byte(`{"model":"claude-opus-4-7","messages":[{"role":"user","content":"hi","\u006futput_config":{"effort":"low"}}]}`)
+		out, changed := stripAnthropicMessageOutputConfigUnlessBeta(body, "oauth-2025-04-20")
+		require.True(t, changed)
+		require.True(t, json.Valid(out))
+		require.False(t, gjson.GetBytes(out, "messages.0.output_config").Exists())
+	})
+
+	t.Run("uses last role and content when deciding empty system deletion", func(t *testing.T) {
+		body := []byte(`{"model":"claude-opus-4-7","messages":[{"role":"user","role":"system","content":"stale","content":"","\u006futput_config":{"effort":"low"}},{"role":"user","content":"hi"}]}`)
+		out, changed := stripAnthropicMessageOutputConfigUnlessBeta(body, "oauth-2025-04-20")
+		require.True(t, changed)
+		require.True(t, json.Valid(out))
+		require.Len(t, gjson.GetBytes(out, "messages").Array(), 1)
+		require.Equal(t, "hi", gjson.GetBytes(out, "messages.0.content").String())
+	})
+}
