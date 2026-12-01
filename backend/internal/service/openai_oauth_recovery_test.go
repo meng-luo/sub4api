@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -33,6 +34,26 @@ func (r *openAIRecoveryRepo) UpdateCredentials(_ context.Context, id int64, cred
 	r.account = snapshotOAuthRefreshAccount(r.account)
 	r.account.Credentials = shallowCopyMap(credentials)
 	return nil
+}
+
+func (r *openAIRecoveryRepo) UpdateOpenAIOAuthCredentialsIfUnchanged(
+	_ context.Context,
+	id int64,
+	expectedCredentials map[string]any,
+	expectedProxyID *int64,
+	credentials map[string]any,
+) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.account == nil || r.account.ID != id || r.account.Platform != PlatformOpenAI ||
+		r.account.Type != AccountTypeOAuth ||
+		!reflect.DeepEqual(r.account.Credentials, expectedCredentials) ||
+		!reflect.DeepEqual(r.account.ProxyID, expectedProxyID) {
+		return false, nil
+	}
+	r.account = snapshotOAuthRefreshAccount(r.account)
+	r.account.Credentials = shallowCopyMap(credentials)
+	return true, nil
 }
 
 func (r *openAIRecoveryRepo) SetError(context.Context, int64, string) error {

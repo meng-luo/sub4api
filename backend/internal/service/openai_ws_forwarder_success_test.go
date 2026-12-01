@@ -980,7 +980,7 @@ func TestOpenAIGatewayService_Forward_WSv2_OAuthHonorsAccountUserAgent(t *testin
 	for _, tc := range []struct {
 		name, headerMetadata, frameMetadata, wantTrigger, wantOriginator string
 	}{
-		{name: "gateway default", wantTrigger: "exec", wantOriginator: openai.CodexCLIOriginator},
+		{name: "gateway default", wantTrigger: "user", wantOriginator: openai.CodexCLIOriginator},
 		{name: "explicit header", headerMetadata: `{"turn_trigger":"exec"}`, wantTrigger: "exec", wantOriginator: codexExecOriginator},
 		{name: "blank frame falls back to header", headerMetadata: `{"turn_trigger":"user"}`, frameMetadata: `{"turn_trigger":""}`, wantTrigger: "user", wantOriginator: openai.CodexCLIOriginator},
 		{name: "explicit frame", frameMetadata: `{"turn_trigger":"exec"}`, wantTrigger: "exec", wantOriginator: codexExecOriginator},
