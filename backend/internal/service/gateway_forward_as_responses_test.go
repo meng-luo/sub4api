@@ -699,3 +699,127 @@ func TestHandleResponsesBufferedStreamingResponse_ThinkingTokensBecomeReasoningT
 	require.Equal(t, int64(120), gjson.Get(rec.Body.String(), "usage.output_tokens").Int())
 	require.Equal(t, int64(40), gjson.Get(rec.Body.String(), "usage.output_tokens_details.reasoning_tokens").Int())
 }
+
+func TestForwardAsResponses_OAuthAutoInjectsMessageCacheBreakpointsAndKeepsToolPrefixStable(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	runTurn := func(body string, settingSvc *SettingService) []byte {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
+		upstream := &anthropicHTTPUpstreamRecorder{resp: &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{},
+			Body:       io.NopCloser(strings.NewReader(namespaceToolAnthropicStream())),
+		}}
+		svc := &GatewayService{
+			cfg:            &config.Config{},
+			httpUpstream:   upstream,
+			settingService: settingSvc,
+		}
+		account := &Account{
+			ID:          101,
+			Platform:    PlatformAnthropic,
+			Type:        AccountTypeOAuth,
+			Credentials: map[string]any{"access_token": "oauth-token"},
+		}
+		_, err := svc.ForwardAsResponses(c.Request.Context(), c, account, []byte(body), nil)
+		require.NoError(t, err)
+		require.NotEmpty(t, upstream.lastBody)
+		return upstream.lastBody
+	}
+
+	baseTools := `[
+		{"type":"function","name":"tool_alpha","parameters":{"type":"object","properties":{}}},
+		{"type":"function","name":"tool_beta","parameters":{"type":"object","properties":{}}},
+		{"type":"function","name":"tool_gamma","parameters":{"type":"object","properties":{}}},
+		{"type":"function","name":"tool_delta","parameters":{"type":"object","properties":{}}},
+		{"type":"function","name":"tool_epsilon","parameters":{"type":"object","properties":{}}},
+		{"type":"function","name":"tool_zeta","parameters":{"type":"object","properties":{}}}
+	]`
+	turn1Body := `{"model":"claude-opus-5-5","instructions":"You are a coding assistant.","input":[{"role":"user","content":"first question"}],"tools":` + baseTools + `}`
+	turn1Out := runTurn(turn1Body, nil)
+
+	// Default RewriteMessageCacheControl is false, yet the Responses bridge must
+	// still place breakpoints on messages[0] ([System Instructions]) and messages[2] (user_1),
+	// keeping total cache_control blocks within Anthropic's 4-block limit.
+	require.Equal(t, "ephemeral", gjson.GetBytes(turn1Out, "tools.5.cache_control.type").String())
+	require.Equal(t, "ephemeral", gjson.GetBytes(turn1Out, "system.2.cache_control.type").String())
+	require.Equal(t, "ephemeral", gjson.GetBytes(turn1Out, "messages.0.content.0.cache_control.type").String())
+	require.Equal(t, "ephemeral", gjson.GetBytes(turn1Out, "messages.2.content.0.cache_control.type").String())
+	_, msgPaths1, toolPaths1, sysPaths1 := collectCacheControlPaths(turn1Out)
+	require.LessOrEqual(t, len(msgPaths1)+len(toolPaths1)+len(sysPaths1), maxCacheControlBlocks)
+
+	// Turn 2 appends a 7th tool and another user turn.
+	toolsWithExtra := strings.TrimSuffix(strings.TrimSpace(baseTools), "]") + `,{"type":"function","name":"tool_eta_new","parameters":{"type":"object","properties":{}}}]`
+	turn2Body := `{"model":"claude-opus-5-5","instructions":"You are a coding assistant.","input":[
+		{"role":"user","content":"first question"},
+		{"role":"assistant","content":"first answer"},
+		{"role":"user","content":"second question"}
+	],"tools":` + toolsWithExtra + `}`
+	turn2Out := runTurn(turn2Body, nil)
+
+	// Every existing tool keeps the exact same fake name so the tools prefix cache is not busted.
+	for i := 0; i < 6; i++ {
+		require.Equal(t,
+			gjson.GetBytes(turn1Out, "tools."+strings.TrimSpace(string(rune('0'+i)))+".name").String(),
+			gjson.GetBytes(turn2Out, "tools."+strings.TrimSpace(string(rune('0'+i)))+".name").String(),
+			"tool %d fake name must remain stable after appending a new tool", i,
+		)
+	}
+	// Turn 2 places breakpoints on messages[2] (matching Turn 1's user_1) and messages[4] (user_2).
+	require.Equal(t, "ephemeral", gjson.GetBytes(turn2Out, "messages.2.content.0.cache_control.type").String())
+	require.Equal(t, "ephemeral", gjson.GetBytes(turn2Out, "messages.4.content.0.cache_control.type").String())
+	_, msgPaths2, toolPaths2, sysPaths2 := collectCacheControlPaths(turn2Out)
+	require.LessOrEqual(t, len(msgPaths2)+len(toolPaths2)+len(sysPaths2), maxCacheControlBlocks)
+}
+
+func TestAnthropicBridges_RespectAnthropicCacheTTL1hInjection(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	repo := &gatewayTTLSettingRepo{data: map[string]string{
+		SettingKeyEnableAnthropicCacheTTL1hInjection: "true",
+	}}
+	settingSvc := NewSettingService(repo, &config.Config{})
+	gatewayForwardingCache.Store(&cachedGatewayForwardingSettings{})
+	t.Cleanup(func() { gatewayForwardingCache.Store(&cachedGatewayForwardingSettings{}) })
+
+	for _, endpoint := range []string{"responses", "chat/completions"} {
+		t.Run(endpoint, func(t *testing.T) {
+			body := `{"model":"claude-opus-5-5","instructions":"sys","input":[{"role":"user","content":"hello"}],"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]}`
+			if endpoint == "chat/completions" {
+				body = `{"model":"claude-opus-5-5","messages":[{"role":"system","content":"sys"},{"role":"user","content":"hello"}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object","properties":{}}}}]}`
+			}
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/"+endpoint, strings.NewReader(body))
+			upstream := &anthropicHTTPUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{},
+				Body:       io.NopCloser(strings.NewReader(namespaceToolAnthropicStream())),
+			}}
+			svc := &GatewayService{
+				cfg:            &config.Config{},
+				httpUpstream:   upstream,
+				settingService: settingSvc,
+			}
+			account := &Account{
+				ID:          102,
+				Platform:    PlatformAnthropic,
+				Type:        AccountTypeOAuth,
+				Credentials: map[string]any{"access_token": "oauth-token"},
+			}
+			var err error
+			if endpoint == "responses" {
+				_, err = svc.ForwardAsResponses(c.Request.Context(), c, account, []byte(body), nil)
+			} else {
+				_, err = svc.ForwardAsChatCompletions(c.Request.Context(), c, account, []byte(body), nil)
+			}
+			require.NoError(t, err)
+			require.Equal(t, "1h", gjson.GetBytes(upstream.lastBody, "tools.0.cache_control.ttl").String())
+			require.Equal(t, "1h", gjson.GetBytes(upstream.lastBody, "system.2.cache_control.ttl").String())
+			require.Equal(t, "1h", gjson.GetBytes(upstream.lastBody, "messages.0.content.0.cache_control.ttl").String())
+			require.Equal(t, "1h", gjson.GetBytes(upstream.lastBody, "messages.2.content.0.cache_control.ttl").String())
+		})
+	}
+}

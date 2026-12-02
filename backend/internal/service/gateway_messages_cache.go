@@ -46,12 +46,14 @@ func stripMessageCacheControl(body []byte) []byte {
 	return body
 }
 
-// addMessageCacheBreakpoints 在 messages 上注入两个稳定的 cache 断点：
+// addMessageCacheBreakpoints 在 messages 上注入最多两个稳定的 cache 断点：
 //  1. 最后一条 message
-//  2. 当 messages 数量 ≥ 4 时，倒数第二个 role=user 的 message
+//  2. 当 messages 数量 ≥ 3 时，倒数第二个 role=user 的 message（且不与最后一条重复）
 //
-// 与 Parrot add_cache_breakpoints 一致。两个断点 + system prompt block 的断点
-// + tools[-1] 的断点共同构成最多 4 个断点（Anthropic 上限）。
+// 两个断点 + system prompt block 的断点 + tools[-1] 的断点共同构成最多 4 个断点
+// （Anthropic 上限）。将门槛设为 ≥ 3 可同时覆盖：
+//   - 含迁移 [System Instructions] 的首轮（[sys_user, sys_ack, user_1]），跨会话复用系统提示词缓存
+//   - 无 system 迁移的第二轮（[user_1, asst_1, user_2]），稳定命中首轮缓存
 //
 // cache_control ttl 策略：
 //   - 若目标 block 已有 cache_control.ttl → 不覆盖
@@ -68,16 +70,17 @@ func addMessageCacheBreakpoints(body []byte) []byte {
 		return body
 	}
 
-	body = injectCacheControlOnLastContentBlock(body, len(arr)-1, &arr[len(arr)-1])
+	lastIdx := len(arr) - 1
+	body = injectCacheControlOnLastContentBlock(body, lastIdx, &arr[lastIdx])
 
-	if len(arr) >= 4 {
+	if len(arr) >= 3 {
 		userCount := 0
-		for i := len(arr) - 1; i >= 0; i-- {
+		for i := lastIdx; i >= 0; i-- {
 			if arr[i].Get("role").String() != "user" {
 				continue
 			}
 			userCount++
-			if userCount == 2 {
+			if userCount == 2 && i != lastIdx {
 				body = injectCacheControlOnLastContentBlock(body, i, &arr[i])
 				break
 			}
@@ -85,6 +88,42 @@ func addMessageCacheBreakpoints(body []byte) []byte {
 	}
 
 	return body
+}
+
+// hasMessageCacheControl 检查 messages 中是否已存在任意 cache_control 断点。
+func hasMessageCacheControl(body []byte) bool {
+	messages := gjson.GetBytes(body, "messages")
+	if !messages.IsArray() {
+		return false
+	}
+	found := false
+	messages.ForEach(func(_, msg gjson.Result) bool {
+		content := msg.Get("content")
+		if !content.IsArray() {
+			return true
+		}
+		content.ForEach(func(_, block gjson.Result) bool {
+			if block.Get("cache_control").Exists() {
+				found = true
+				return false
+			}
+			return true
+		})
+		return !found
+	})
+	return found
+}
+
+// ensureMessageCacheBreakpointsIfAbsent 仅供 OpenAI 协议桥接路径（/v1/responses、
+// /v1/chat/completions → Anthropic）使用：OpenAI 协议本身不携带 Anthropic
+// cache_control，即使全局 RewriteMessageCacheControl 关闭（用于保护自带断点的
+// 原生 /v1/messages 客户端），只要转换后的 messages 尚无断点，也应自动注入稳定断点，
+// 避免整段历史对话每轮按未缓存 input 全量计费。
+func ensureMessageCacheBreakpointsIfAbsent(body []byte) []byte {
+	if hasMessageCacheControl(body) {
+		return body
+	}
+	return addMessageCacheBreakpoints(body)
 }
 
 // rewriteMessageCacheControlIfEnabled 按系统设置决定是否执行旧版 messages 缓存断点改写。
@@ -133,7 +172,18 @@ func injectCacheControlOnLastContentBlock(body []byte, idx int, msg *gjson.Resul
 	if len(contentArr) == 0 {
 		return body
 	}
-	lastBlockIdx := len(contentArr) - 1
+	lastBlockIdx := -1
+	for i := len(contentArr) - 1; i >= 0; i-- {
+		blockType := contentArr[i].Get("type").String()
+		if blockType == "thinking" || blockType == "redacted_thinking" {
+			continue
+		}
+		lastBlockIdx = i
+		break
+	}
+	if lastBlockIdx == -1 {
+		return body
+	}
 	lastBlock := contentArr[lastBlockIdx]
 
 	if cc := lastBlock.Get("cache_control"); cc.Exists() && cc.Get("ttl").String() != "" {

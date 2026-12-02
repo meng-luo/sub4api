@@ -21,11 +21,11 @@ import (
 	"github.com/tidwall/sjson"
 )
 
-// toolNameSplitToolsBody 让 buildDynamicToolMap 把 read 映射成 analyze_rea01：
-// 6 个工具触发动态映射，工具名与顺序固定 buildDynamicToolMap 的种子。
+// toolNameSplitToolsBody 让 buildDynamicToolMap 把 read 映射成 resolve_rea01：
+// 6 个工具触发动态映射，单工具名确定性哈希固定 read 的假名。
 const toolNameSplitToolsBody = `{"tools":[{"name":"alpha53","input_schema":{}},{"name":"read","input_schema":{}},{"name":"write_file","input_schema":{}},{"name":"bash","input_schema":{}},{"name":"edit","input_schema":{}},{"name":"grep","input_schema":{}}]}`
 
-const toolNameSplitFake = "analyze_rea01"
+const toolNameSplitFake = "resolve_rea01"
 
 func newToolNameSplitGatewayService() *GatewayService {
 	return &GatewayService{
@@ -34,7 +34,7 @@ func newToolNameSplitGatewayService() *GatewayService {
 	}
 }
 
-// newToolNameSplitContext 返回带请求侧工具名映射（read → analyze_rea01）的测试上下文。
+// newToolNameSplitContext 返回带请求侧工具名映射（read → resolve_rea01）的测试上下文。
 func newToolNameSplitContext(t *testing.T) (*gin.Context, *httptest.ResponseRecorder, *ToolNameRewrite) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -96,7 +96,7 @@ func TestHandleStreamingResponse_RestoresToolNameSplitAcrossTextDeltas(t *testin
 		defer func() { _ = pw.Close() }()
 		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`))
 		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`))
-		_, _ = io.WriteString(pw, tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")))
+		_, _ = io.WriteString(pw, tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use resolve_r")))
 		_, _ = io.WriteString(pw, tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "ea01 now")))
 		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"content_block_stop","index":0}`))
 		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"message_stop"}`))
@@ -107,7 +107,7 @@ func TestHandleStreamingResponse_RestoresToolNameSplitAcrossTextDeltas(t *testin
 	require.NoError(t, err)
 
 	require.Equal(t, "use read now", tnClientJoined(rec.Body.String(), "delta.text"))
-	require.NotContains(t, rec.Body.String(), "analyze_")
+	require.NotContains(t, rec.Body.String(), "resolve_")
 }
 
 func TestHandleStreamingResponse_RestoresToolNameSplitAcrossInputJSONDeltas(t *testing.T) {
@@ -119,8 +119,8 @@ func TestHandleStreamingResponse_RestoresToolNameSplitAcrossInputJSONDeltas(t *t
 	go func() {
 		defer func() { _ = pw.Close() }()
 		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"message_start","message":{"id":"msg_2","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`))
-		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tu_1","name":"analyze_rea01","input":{}}}`))
-		_, _ = io.WriteString(pw, tnSSEEvent(tnSSEDelta(t, 1, "input_json_delta", "partial_json", `{"file_path":"analyze_r`)))
+		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tu_1","name":"resolve_rea01","input":{}}}`))
+		_, _ = io.WriteString(pw, tnSSEEvent(tnSSEDelta(t, 1, "input_json_delta", "partial_json", `{"file_path":"resolve_r`)))
 		_, _ = io.WriteString(pw, tnSSEEvent(tnSSEDelta(t, 1, "input_json_delta", "partial_json", `ea01"}`)))
 		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"content_block_stop","index":1}`))
 		_, _ = io.WriteString(pw, tnSSEEvent(`{"type":"message_stop"}`))
@@ -131,7 +131,7 @@ func TestHandleStreamingResponse_RestoresToolNameSplitAcrossInputJSONDeltas(t *t
 	require.NoError(t, err)
 
 	require.Equal(t, `{"file_path":"read"}`, tnClientJoined(rec.Body.String(), "delta.partial_json"))
-	require.NotContains(t, rec.Body.String(), "analyze_")
+	require.NotContains(t, rec.Body.String(), "resolve_")
 }
 
 func TestHandleCCStreamingFromAnthropic_RestoresToolNameSplitAcrossTextDeltas(t *testing.T) {
@@ -139,7 +139,7 @@ func TestHandleCCStreamingFromAnthropic_RestoresToolNameSplitAcrossTextDeltas(t 
 	stream := strings.Join([]string{
 		tnSSEEvent(`{"type":"message_start","message":{"id":"msg_3","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`),
 		tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`),
-		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")),
+		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use resolve_r")),
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "ea01 now")),
 		tnSSEEvent(`{"type":"content_block_stop","index":0}`),
 		tnSSEEvent(`{"type":"message_stop"}`),
@@ -151,7 +151,7 @@ func TestHandleCCStreamingFromAnthropic_RestoresToolNameSplitAcrossTextDeltas(t 
 	require.NoError(t, err)
 
 	require.Equal(t, "use read now", tnClientJoined(rec.Body.String(), "choices.0.delta.content"))
-	require.NotContains(t, rec.Body.String(), "analyze_")
+	require.NotContains(t, rec.Body.String(), "resolve_")
 }
 
 func TestHandleResponsesStreamingResponse_RestoresToolNameSplitAcrossTextDeltas(t *testing.T) {
@@ -159,7 +159,7 @@ func TestHandleResponsesStreamingResponse_RestoresToolNameSplitAcrossTextDeltas(
 	stream := strings.Join([]string{
 		tnSSEEvent(`{"type":"message_start","message":{"id":"msg_4","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`),
 		tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`),
-		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")),
+		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use resolve_r")),
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "ea01 now")),
 		tnSSEEvent(`{"type":"content_block_stop","index":0}`),
 		tnSSEEvent(`{"type":"message_stop"}`),
@@ -171,7 +171,7 @@ func TestHandleResponsesStreamingResponse_RestoresToolNameSplitAcrossTextDeltas(
 	require.NoError(t, err)
 
 	require.Equal(t, "use read now", tnClientJoined(rec.Body.String(), "delta"))
-	require.NotContains(t, rec.Body.String(), "analyze_")
+	require.NotContains(t, rec.Body.String(), "resolve_")
 }
 
 // --- 还原器单测 ---
@@ -378,7 +378,7 @@ func TestToolNameStreamRestorer_SplitAcrossManyDeltas(t *testing.T) {
 				r := newToolNameStreamRestorer(rw)
 				got := tnCheckInvariant(t, r, rw, up, want)
 				require.Equal(t, want[0], got[0])
-				require.NotContains(t, got[0], "analyze_")
+				require.NotContains(t, got[0], "resolve_")
 			}
 		}
 	}
@@ -503,7 +503,7 @@ func TestToolNameStreamRestorer_NoMapping(t *testing.T) {
 
 	var nilRestorer *toolNameStreamRestorer
 	events := []string{
-		string(tnDeltaJSON(t, 0, "text_delta", "text", "use analyze_r")),
+		string(tnDeltaJSON(t, 0, "text_delta", "text", "use resolve_r")),
 		string(tnDeltaJSON(t, 0, "text_delta", "text", "ea01 now")),
 		tnStopJSON(0),
 	}
@@ -522,7 +522,7 @@ func TestToolNameStreamRestorer_SecondPassIsIdempotent(t *testing.T) {
 	once := string(restoreToolNamesInBytes([]byte(text), rw))
 	twice := string(restoreToolNamesInBytes([]byte(once), rw))
 	require.Equal(t, once, twice)
-	require.NotContains(t, once, "analyze_")
+	require.NotContains(t, once, "resolve_")
 
 	want := map[int]string{0: once}
 	for _, cut := range tnCutPositions(len(once)) {
@@ -734,14 +734,14 @@ func TestHandleStreamingResponse_NoMappingKeepsBytes(t *testing.T) {
 
 	stream := tnSSEEvent(`{"type":"message_start","message":{"id":"msg_n","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`) +
 		tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`) +
-		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")) +
+		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use resolve_r")) +
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "ea01 now")) +
 		tnSSEEvent(`{"type":"content_block_stop","index":0}`) +
 		tnSSEEvent(`{"type":"message_stop"}`)
 	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(stream))}
 	_, err := svc.handleStreamingResponse(context.Background(), resp, c, &Account{ID: 1}, time.Now(), "model", "model", false)
 	require.NoError(t, err)
-	require.Equal(t, "use analyze_rea01 now", tnClientJoined(rec.Body.String(), "delta.text"))
+	require.Equal(t, "use resolve_rea01 now", tnClientJoined(rec.Body.String(), "delta.text"))
 }
 
 // 块尾停在不构成任何完整假名的裸假前缀上也要整段扣住，stop 前原样补发，不丢不移。
@@ -794,7 +794,7 @@ func TestHandleStreamingResponse_FlushesToolNameCarryBeforeErrorEvent(t *testing
 
 	stream := tnSSEEvent(`{"type":"message_start","message":{"id":"msg_err","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`) +
 		tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`) +
-		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")) +
+		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use resolve_r")) +
 		"event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"busy\"}}\n\n"
 	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(stream))}
 
@@ -802,11 +802,11 @@ func TestHandleStreamingResponse_FlushesToolNameCarryBeforeErrorEvent(t *testing
 	require.Error(t, err)
 
 	body := rec.Body.String()
-	carryAt := strings.Index(body, `"analyze_r"`)
+	carryAt := strings.Index(body, `"resolve_r"`)
 	errorAt := strings.Index(body, "event: error\n")
 	require.Greater(t, carryAt, 0, "buffered carry must be flushed to client: %s", body)
 	require.Greater(t, errorAt, carryAt, "carry delta must appear before event: error: %s", body)
-	require.Equal(t, "use analyze_r", tnClientJoined(body, "delta.text"))
+	require.Equal(t, "use resolve_r", tnClientJoined(body, "delta.text"))
 }
 
 // 同块出现非文本 delta（citations_delta 与不认识的类型）时，非文本事件原样放行，
@@ -836,7 +836,7 @@ func tnNonTextEvents(emitted []string) []string {
 // 被切名字的后半段因此仍能还原。
 func TestToolNameStreamRestorer_NonTextDeltaKeepsCarry(t *testing.T) {
 	rw := tnDynamicRewrite(t)
-	full := "see the a" // 块尾 "a" 是动态假名 analyze_ 的前缀，必须留在 carry 里
+	full := "see the r" // 块尾 "r" 是动态假名 resolve_ 的前缀，必须留在 carry 里
 	for _, tc := range []struct {
 		name  string
 		event string
@@ -848,12 +848,12 @@ func TestToolNameStreamRestorer_NonTextDeltaKeepsCarry(t *testing.T) {
 			up := []string{
 				string(tnDeltaJSON(t, 0, "text_delta", "text", "s")),
 				tc.event,
-				string(tnDeltaJSON(t, 0, "text_delta", "text", "ee the a")),
+				string(tnDeltaJSON(t, 0, "text_delta", "text", "ee the r")),
 				tnStopJSON(0),
 			}
 			got := tnCheckInvariant(t, newToolNameStreamRestorer(rw), rw, up, tnWant(rw, map[int]string{0: full}))
 			require.Equal(t, full, got[0])
-			require.NotContains(t, got[0], "analyze_")
+			require.NotContains(t, got[0], "resolve_")
 
 			emitted := tnEmitted(rw, up)
 			require.Equal(t, []string{tc.event}, tnNonTextEvents(emitted), "non-text delta must pass through unchanged")
@@ -865,11 +865,11 @@ func TestToolNameStreamRestorer_NonTextDeltaKeepsCarry(t *testing.T) {
 // 非文本 delta 排在留下 carry 的 text_delta 之前：原样到达，不打扰之后的 carry 与拼接。
 func TestToolNameStreamRestorer_NonTextDeltaBeforeHeldDelta(t *testing.T) {
 	rw := tnDynamicRewrite(t)
-	full := "see the a"
+	full := "see the r"
 	up := []string{
 		tnCitationsEvent,
 		string(tnDeltaJSON(t, 0, "text_delta", "text", "s")),
-		string(tnDeltaJSON(t, 0, "text_delta", "text", "ee the a")),
+		string(tnDeltaJSON(t, 0, "text_delta", "text", "ee the r")),
 		tnStopJSON(0),
 	}
 	got := tnCheckInvariant(t, newToolNameStreamRestorer(rw), rw, up, tnWant(rw, map[int]string{0: full}))
@@ -889,8 +889,8 @@ func TestToolNameStreamRestorer_TextDeltaSplitByCitationsStitches(t *testing.T) 
 		deltaType, field string
 		head, tail, want string
 	}{
-		{"text", "text_delta", "text", "use analyze_r", "ea01 now", "use read now"},
-		{"input_json", "input_json_delta", "partial_json", `{"file_path":"analyze_r`, `ea01"}`, `{"file_path":"read"}`},
+		{"text", "text_delta", "text", "use resolve_r", "ea01 now", "use read now"},
+		{"input_json", "input_json_delta", "partial_json", `{"file_path":"resolve_r`, `ea01"}`, `{"file_path":"read"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			up := []string{
@@ -901,7 +901,7 @@ func TestToolNameStreamRestorer_TextDeltaSplitByCitationsStitches(t *testing.T) 
 			}
 			got := tnCheckInvariant(t, newToolNameStreamRestorer(rw), rw, up, tnWant(rw, map[int]string{0: tc.head + tc.tail}))
 			require.Equal(t, tc.want, got[0])
-			require.NotContains(t, got[0], "analyze_")
+			require.NotContains(t, got[0], "resolve_")
 
 			emitted := tnEmitted(rw, up)
 			require.Equal(t, []string{tnCitationsEvent}, tnNonTextEvents(emitted), "citations_delta must pass through unchanged")
@@ -914,7 +914,7 @@ func TestToolNameStreamRestorer_TextDeltaSplitByCitationsStitches(t *testing.T) 
 
 func TestToolNameStreamRestorer_WholeDeltaThenCitationsKeepsTail(t *testing.T) {
 	rw := tnDynamicRewrite(t)
-	full := "see the a"
+	full := "see the r"
 	up := []string{
 		string(tnDeltaJSON(t, 0, "text_delta", "text", full)),
 		tnCitationsEvent,
@@ -925,7 +925,7 @@ func TestToolNameStreamRestorer_WholeDeltaThenCitationsKeepsTail(t *testing.T) {
 
 	emitted := tnEmitted(rw, up)
 	require.Equal(t, []string{tnCitationsEvent}, tnNonTextEvents(emitted))
-	require.Equal(t, "a", tnPayloadOf([]byte(emitted[len(emitted)-2])), "held tail must arrive just before the stop")
+	require.Equal(t, "r", tnPayloadOf([]byte(emitted[len(emitted)-2])), "held tail must arrive just before the stop")
 	require.Equal(t, tnStopJSON(0), emitted[len(emitted)-1])
 }
 
@@ -1003,7 +1003,7 @@ func TestHandleStreamingResponse_CitationsBetweenTextDeltasStitches(t *testing.T
 	stream := strings.Join([]string{
 		tnSSEEvent(`{"type":"message_start","message":{"id":"msg_s","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":1}}}`),
 		tnSSEEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`),
-		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use analyze_r")),
+		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "use resolve_r")),
 		tnSSEEvent(tnCitationsEvent),
 		tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "ea01 now")),
 		tnSSEEvent(`{"type":"content_block_stop","index":0}`),
@@ -1016,7 +1016,7 @@ func TestHandleStreamingResponse_CitationsBetweenTextDeltasStitches(t *testing.T
 
 	tnCheckEventLinesMatchData(t, rec.Body.String())
 	require.Equal(t, "use read now", tnClientJoined(rec.Body.String(), "delta.text"))
-	require.NotContains(t, rec.Body.String(), "analyze_")
+	require.NotContains(t, rec.Body.String(), "resolve_")
 	require.Equal(t, 1, strings.Count(rec.Body.String(), "citations_delta"))
 	require.Contains(t, rec.Body.String(), tnCitationsEvent)
 }

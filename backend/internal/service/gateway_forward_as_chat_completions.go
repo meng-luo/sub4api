@@ -109,10 +109,17 @@ func (s *GatewayService) ForwardAsChatCompletions(
 
 	if shouldMimicClaudeCode {
 		anthropicBody = s.applyClaudeCodeOAuthMimicryToBody(ctx, c, account, anthropicBody, anthropicReq.System, mappedModel)
+		// OpenAI Chat Completions 协议无法携带 Anthropic cache_control；即使全局
+		// RewriteMessageCacheControl 关闭，桥接后的 messages 也需补齐稳定断点，
+		// 避免历史对话每轮按未缓存 input 全量计费。
+		anthropicBody = ensureMessageCacheBreakpointsIfAbsent(anthropicBody)
 	}
 
-	// 7. Enforce cache_control block limit
+	// 7. Enforce cache_control block limit and align 1h cache TTL injection with /v1/messages
 	anthropicBody = enforceCacheControlLimit(anthropicBody)
+	if s.shouldInjectAnthropicCacheTTL1h(ctx, account) {
+		anthropicBody = injectAnthropicCacheControlTTL1h(anthropicBody)
+	}
 
 	// 8. Get access token
 	token, tokenType, err := s.GetAccessToken(ctx, account)

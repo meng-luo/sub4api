@@ -398,3 +398,73 @@ func TestReverseToolNamesStringMatchesBytes(t *testing.T) {
 		require.Equal(t, want, got, "input=%q", in)
 	}
 }
+
+func TestBuildDynamicToolMap_PrefixStableOnToolAppendAndRemoval(t *testing.T) {
+	base := []string{"alpha_search", "beta_lookup", "gamma_fetch", "delta_update", "epsilon_parse", "zeta_render"}
+	withExtra := append(append([]string(nil), base...), "eta_mcp_extra", "theta_dynamic")
+	withRemovedTail := []string{"alpha_search", "beta_lookup", "gamma_fetch", "delta_update", "epsilon_parse", "eta_mcp_extra"}
+
+	mBase := buildDynamicToolMap(base)
+	mExtra := buildDynamicToolMap(withExtra)
+	mRemoved := buildDynamicToolMap(withRemovedTail)
+
+	require.Len(t, mBase, len(base))
+	require.Len(t, mExtra, len(withExtra))
+
+	// Appending new tools at the end must preserve every earlier tool's fake name byte-for-byte.
+	for _, name := range base {
+		require.Equal(t, mBase[name], mExtra[name], "appending tools must not reshuffle earlier tool %q", name)
+	}
+	// Removing a tool must not disturb unaffected tools' fake names.
+	for _, name := range base[:5] {
+		require.Equal(t, mBase[name], mRemoved[name], "removing a tool must not reshuffle unaffected tool %q", name)
+	}
+	require.Equal(t, mExtra["eta_mcp_extra"], mRemoved["eta_mcp_extra"])
+
+	// All fake names in mExtra must remain unique (bijective).
+	seen := make(map[string]string, len(mExtra))
+	for orig, fake := range mExtra {
+		if prev, dup := seen[fake]; dup {
+			t.Fatalf("duplicate fake name %q for %q and %q", fake, prev, orig)
+		}
+		seen[fake] = orig
+	}
+}
+
+func TestAddMessageCacheBreakpoints_ThreeMessagesAndSkipsThinkingBlock(t *testing.T) {
+	// 3 messages (e.g. migrated [System Instructions] + ack + first user turn, or Turn 2 without system).
+	three := []byte(`{"messages":[
+		{"role":"user","content":[{"type":"text","text":"[System Instructions]\nbe helpful"}]},
+		{"role":"assistant","content":[{"type":"text","text":"Understood."}]},
+		{"role":"user","content":"hello"}
+	]}`)
+	out := addMessageCacheBreakpoints(three)
+	require.Equal(t, "ephemeral", gjson.GetBytes(out, "messages.0.content.0.cache_control.type").String())
+	require.Equal(t, "ephemeral", gjson.GetBytes(out, "messages.2.content.0.cache_control.type").String())
+	require.False(t, gjson.GetBytes(out, "messages.1.content.0.cache_control").Exists())
+
+	// Trailing thinking/redacted_thinking blocks must be skipped when injecting cache_control.
+	withThinking := []byte(`{"messages":[
+		{"role":"user","content":[{"type":"text","text":"q1"}]},
+		{"role":"assistant","content":[
+			{"type":"text","text":"answer"},
+			{"type":"thinking","thinking":"internal","signature":"sig_1"},
+			{"type":"redacted_thinking","data":"opaque"}
+		]}
+	]}`)
+	outThinking := addMessageCacheBreakpoints(withThinking)
+	require.Equal(t, "ephemeral", gjson.GetBytes(outThinking, "messages.1.content.0.cache_control.type").String())
+	require.False(t, gjson.GetBytes(outThinking, "messages.1.content.1.cache_control").Exists())
+	require.False(t, gjson.GetBytes(outThinking, "messages.1.content.2.cache_control").Exists())
+}
+
+func TestEnsureMessageCacheBreakpointsIfAbsent(t *testing.T) {
+	noCC := []byte(`{"messages":[{"role":"user","content":"hello"}]}`)
+	injected := ensureMessageCacheBreakpointsIfAbsent(noCC)
+	require.Equal(t, "ephemeral", gjson.GetBytes(injected, "messages.0.content.0.cache_control.type").String())
+	require.Equal(t, "5m", gjson.GetBytes(injected, "messages.0.content.0.cache_control.ttl").String())
+
+	withCC := []byte(`{"messages":[{"role":"user","content":[{"type":"text","text":"stable","cache_control":{"type":"ephemeral","ttl":"1h"}}]},{"role":"assistant","content":"ok"},{"role":"user","content":"next"}]}`)
+	preserved := ensureMessageCacheBreakpointsIfAbsent(withCC)
+	require.JSONEq(t, string(withCC), string(preserved))
+}

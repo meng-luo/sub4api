@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
-	"math/rand"
 	"sort"
 	"strings"
 
@@ -53,40 +52,70 @@ type ToolNameRewrite struct {
 
 // buildDynamicToolMap 构造 tools 的动态假名映射。
 //
-// 与 Parrot _build_dynamic_tool_map 语义等价：
+// 行为与不变量：
 //   - tools 数量 ≤ dynamicToolMapThreshold 时返回 nil（不做动态映射，走静态 fallback）
-//   - 同一组 tool_names 在同进程内映射稳定（保证 cache 命中）
-//
-// Parrot 用 `random.Random(hash(tuple(tool_names)))` 作 seed + shuffle 前缀池；
-// Go 无法字节级复刻 Python hash，但"稳定性"和"前缀池打散"两个不变量都保留：
-// 用 fnv64a(strings.Join(names, "\x00")) 作 seed 喂 math/rand.New。
-// 字节级不同不影响上游判定（Anthropic 不会验证我们的随机种子算法）。
+//   - 每个工具名独立按 fnv64a(name) 确定性派生命名（{prefix}{name[:3]}{num:02d}），
+//     不再把整个 toolNames 列表联合哈希后整体洗牌。这样当客户端在列表末尾增删工具
+//     （如 additional_tools / 动态发现 MCP 工具）时，前面未变的工具假名保持字节级稳定，
+//     避免破坏 Anthropic tools → system → messages 的前缀缓存。
+//   - 若不同工具名极低概率发生假名碰撞（24 前缀 × 100 编号 = 2400 槽位 / 同前 3 字符），
+//     按 toolNames 顺序线性探测下一空槽，确保映射双射且靠前工具名不受追加工具影响。
 func buildDynamicToolMap(toolNames []string) map[string]string {
 	if len(toolNames) <= dynamicToolMapThreshold {
 		return nil
 	}
-	h := fnv.New64a()
-	for i, n := range toolNames {
-		if i > 0 {
-			_, _ = h.Write([]byte{0})
-		}
-		_, _ = h.Write([]byte(n))
-	}
-	rng := rand.New(rand.NewSource(int64(h.Sum64())))
 
-	available := make([]string, len(fakeToolNamePrefixes))
-	copy(available, fakeToolNamePrefixes)
-	rng.Shuffle(len(available), func(i, j int) { available[i], available[j] = available[j], available[i] })
+	const suffixSpace = uint64(100)
+	prefixCount := uint64(len(fakeToolNamePrefixes))
+	totalSlots := prefixCount * suffixSpace
 
 	mapping := make(map[string]string, len(toolNames))
-	for i, name := range toolNames {
-		prefix := available[i%len(available)]
+	used := make(map[string]struct{}, len(toolNames))
+
+	for _, name := range toolNames {
+		if _, exists := mapping[name]; exists {
+			continue
+		}
+		h := fnv.New64a()
+		_, _ = h.Write([]byte(name))
+		sum := h.Sum64()
+
 		headLen := 3
 		if len(name) < 3 {
 			headLen = len(name)
 		}
-		fake := fmt.Sprintf("%s%s%02d", prefix, name[:headLen], i)
+		head := name[:headLen]
+
+		baseSlot := sum % totalSlots
+		var fake string
+		for probe := uint64(0); probe < totalSlots; probe++ {
+			slot := (baseSlot + probe) % totalSlots
+			prefix := fakeToolNamePrefixes[slot/suffixSpace]
+			num := slot % suffixSpace
+			candidate := fmt.Sprintf("%s%s%02d", prefix, head, num)
+			if candidate == name {
+				continue
+			}
+			if _, taken := used[candidate]; !taken {
+				fake = candidate
+				break
+			}
+		}
+		if fake == "" {
+			prefix := fakeToolNamePrefixes[baseSlot/suffixSpace]
+			for extra := suffixSpace; ; extra++ {
+				candidate := fmt.Sprintf("%s%s%02d", prefix, head, extra)
+				if candidate == name {
+					continue
+				}
+				if _, taken := used[candidate]; !taken {
+					fake = candidate
+					break
+				}
+			}
+		}
 		mapping[name] = fake
+		used[fake] = struct{}{}
 	}
 	return mapping
 }
