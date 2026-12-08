@@ -307,6 +307,7 @@ func (s *AntigravityOAuthService) RefreshAccountToken(ctx context.Context, accou
 	}
 
 	// 每次刷新都调用 LoadCodeAssist 获取 project_id + plan_type，失败时重试
+	ctx = withAntigravityAccountContext(ctx, account)
 	existingProjectID := strings.TrimSpace(account.GetCredential("project_id"))
 	loadResult, loadErr := s.loadProjectIDWithRetry(ctx, tokenInfo.AccessToken, proxyURL, 3)
 

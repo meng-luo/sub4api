@@ -1363,6 +1363,12 @@ type GatewayConfig struct {
 	AntigravityGeminiOmitIncludeThoughts bool `mapstructure:"antigravity_gemini_omit_include_thoughts"`
 	// Antigravity 429 fallback 限流时间（分钟），解析重置时间失败时使用
 	AntigravityFallbackCooldownMinutes int `mapstructure:"antigravity_fallback_cooldown_minutes"`
+	// AntigravityTrajectoryACLEnabled 是否在新轨迹首轮调用 /v1internal:writeTrajectoryAcls 登记轨迹 ID
+	AntigravityTrajectoryACLEnabled bool `mapstructure:"antigravity_trajectory_acl_enabled"`
+	// AntigravityClientEventReporting 是否异步调用 /v1internal:recordClientEvent 上报客户端 RPC 基线事件
+	AntigravityClientEventReporting bool `mapstructure:"antigravity_client_event_reporting"`
+	// AntigravityL1PolicySync 是否在额度/账号刷新时拉取并观测 L1 策略（listExperiments / fetchAdminControls）
+	AntigravityL1PolicySync bool `mapstructure:"antigravity_l1_policy_sync"`
 
 	// Scheduling: 账号调度相关配置
 	Scheduling GatewaySchedulingConfig `mapstructure:"scheduling"`
@@ -2864,6 +2870,9 @@ func setDefaults() {
 	viper.SetDefault("gateway.image_concurrency.max_waiting_requests", 100)
 	viper.SetDefault("gateway.antigravity_gemini_omit_include_thoughts", false)
 	viper.SetDefault("gateway.antigravity_fallback_cooldown_minutes", 1)
+	viper.SetDefault("gateway.antigravity_trajectory_acl_enabled", true)
+	viper.SetDefault("gateway.antigravity_client_event_reporting", true)
+	viper.SetDefault("gateway.antigravity_l1_policy_sync", true)
 	viper.SetDefault("gateway.antigravity_extra_retries", 10)
 	viper.SetDefault("gateway.max_body_size", int64(256*1024*1024))
 	// Without explicit config or env, load() replaces this with a size derived

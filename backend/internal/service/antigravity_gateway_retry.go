@@ -387,7 +387,7 @@ func (s *AntigravityGatewayService) cooldownAndSwitchAntigravity429(
 		AccountID:          p.account.ID,
 		AccountName:        p.account.Name,
 		UpstreamStatusCode: resp.StatusCode,
-		UpstreamRequestID:  resp.Header.Get("x-request-id"),
+		UpstreamRequestID:  antigravity.ExtractUpstreamTraceID(resp.Header),
 		Kind:               "failover",
 		Message:            sanitizeUpstreamErrorMessage(strings.TrimSpace(extractAntigravityErrorMessage(respBody))),
 		Detail:             s.getUpstreamErrorDetail(respBody),
@@ -533,6 +533,9 @@ func (s *AntigravityGatewayService) handleSingleAccountRetryInPlace(
 
 // antigravityRetryLoop 执行带 URL fallback 的重试循环
 func (s *AntigravityGatewayService) antigravityRetryLoop(p antigravityRetryLoopParams) (*antigravityRetryLoopResult, error) {
+	// 确保重试循环内所有上游请求（含 smart retry、credits retry、TestConnection）都携带该账号一致的 CLI UA 画像。
+	p.ctx = withAntigravityAccountContext(p.ctx, p.account)
+
 	// 预检查：模型限流 + overages 启用 + 积分未耗尽 → 直接注入 AI Credits
 	overagesInjected := false
 	if p.requestedModel != "" && p.account.Platform == PlatformAntigravity &&
@@ -701,7 +704,7 @@ urlFallbackLoop:
 							AccountID:          p.account.ID,
 							AccountName:        p.account.Name,
 							UpstreamStatusCode: resp.StatusCode,
-							UpstreamRequestID:  resp.Header.Get("x-request-id"),
+							UpstreamRequestID:  antigravity.ExtractUpstreamTraceID(resp.Header),
 							UpstreamURL:        safeUpstreamURL(upstreamReq.URL.String()),
 							Kind:               "retry",
 							Message:            upstreamMsg,
@@ -742,7 +745,7 @@ urlFallbackLoop:
 							AccountID:          p.account.ID,
 							AccountName:        p.account.Name,
 							UpstreamStatusCode: resp.StatusCode,
-							UpstreamRequestID:  resp.Header.Get("x-request-id"),
+							UpstreamRequestID:  antigravity.ExtractUpstreamTraceID(resp.Header),
 							UpstreamURL:        safeUpstreamURL(upstreamReq.URL.String()),
 							Kind:               "retry",
 							Message:            upstreamMsg,

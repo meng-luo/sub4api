@@ -90,10 +90,15 @@ func (s *AntigravityGatewayService) Forward(ctx context.Context, c *gin.Context,
 		proxyURL = account.Proxy.URL()
 	}
 
+	// 准备账号级 CLI UA 画像、连续轨迹元数据（cascade_id / trajectory_id / sessionId / step / model_enum）、
+	// 轨迹 ACL 登记与 L2 风控观测器。
+	ctx, envelopeMeta := s.prepareAntigravityTurn(ctx, c, account, proxyURL, accessToken, mappedModel, "", body)
+
 	// 获取转换选项
 	// Antigravity 上游要求必须包含身份提示词，否则会返回 429
 	transformOpts := s.getClaudeTransformOptions(ctx)
 	transformOpts.EnableIdentityPatch = true // 强制启用，Antigravity 上游必需
+	transformOpts.EnvelopeMeta = envelopeMeta
 
 	// 转换 Claude 请求为 Gemini 格式
 	geminiBody, err := antigravity.TransformClaudeToGeminiWithOptions(&claudeReq, projectID, mappedModel, transformOpts)
@@ -185,7 +190,9 @@ func (s *AntigravityGatewayService) Forward(ctx context.Context, c *gin.Context,
 
 				logger.LegacyPrintf("service.antigravity_gateway", "Antigravity account %d: detected signature-related 400, retrying once (%s)", account.ID, stage.name)
 
-				retryGeminiBody, txErr := antigravity.TransformClaudeToGeminiWithOptions(&retryClaudeReq, projectID, mappedModel, s.getClaudeTransformOptions(ctx))
+				retryTransformOpts := s.getClaudeTransformOptions(ctx)
+				retryTransformOpts.EnvelopeMeta = envelopeMeta
+				retryGeminiBody, txErr := antigravity.TransformClaudeToGeminiWithOptions(&retryClaudeReq, projectID, mappedModel, retryTransformOpts)
 				if txErr != nil {
 					continue
 				}
@@ -445,9 +452,12 @@ func (s *AntigravityGatewayService) Forward(ctx context.Context, c *gin.Context,
 		}
 	}
 
-	requestID := resp.Header.Get("x-request-id")
+	requestID := antigravity.ExtractUpstreamTraceID(resp.Header)
 	if requestID != "" {
 		c.Header("x-request-id", requestID)
+	}
+	if traceHeader := strings.TrimSpace(resp.Header.Get("x-cloudaicompanion-trace-id")); traceHeader != "" {
+		c.Header("x-cloudaicompanion-trace-id", traceHeader)
 	}
 
 	var usage *ClaudeUsage
@@ -457,6 +467,7 @@ func (s *AntigravityGatewayService) Forward(ctx context.Context, c *gin.Context,
 		// 客户端要求流式，直接透传转换
 		streamRes, err := s.handleClaudeStreamingResponse(c, resp, startTime, originalModel)
 		if err != nil {
+			s.reportAntigravityClientEventAsync(ctx, account, proxyURL, accessToken, action, time.Since(startTime), err)
 			logger.LegacyPrintf("service.antigravity_gateway", "%s status=stream_error error=%v", prefix, err)
 			return nil, err
 		}
@@ -467,12 +478,21 @@ func (s *AntigravityGatewayService) Forward(ctx context.Context, c *gin.Context,
 		// 客户端要求非流式，收集流式响应后转换返回
 		streamRes, err := s.handleClaudeStreamToNonStreaming(c, resp, startTime, originalModel)
 		if err != nil {
+			s.reportAntigravityClientEventAsync(ctx, account, proxyURL, accessToken, action, time.Since(startTime), err)
 			logger.LegacyPrintf("service.antigravity_gateway", "%s status=stream_collect_error error=%v", prefix, err)
 			return nil, err
 		}
 		usage = streamRes.usage
 		firstTokenMs = streamRes.firstTokenMs
 	}
+
+	if requestID == "" {
+		requestID = resolveAntigravityResponseTraceID(c, resp.Header)
+	}
+	if riskObs := antigravityRiskObserverFromContext(c); riskObs != nil {
+		riskObs.ApplyCreditsFeedback(ctx, s, account)
+	}
+	s.reportAntigravityClientEventAsync(ctx, account, proxyURL, accessToken, action, time.Since(startTime), nil)
 
 	return &ForwardResult{
 		RequestID:                     requestID,

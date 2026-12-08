@@ -4,12 +4,14 @@ package antigravity
 
 // V1InternalRequest v1internal 请求包装
 type V1InternalRequest struct {
-	Project     string        `json:"project"`
-	RequestID   string        `json:"requestId"`
-	UserAgent   string        `json:"userAgent"`
-	RequestType string        `json:"requestType,omitempty"`
-	Model       string        `json:"model"`
-	Request     GeminiRequest `json:"request"`
+	Project            string        `json:"project"`
+	RequestID          string        `json:"requestId"`
+	UserAgent          string        `json:"userAgent"`
+	RequestType        string        `json:"requestType,omitempty"`
+	UserPromptID       string        `json:"userPromptId,omitempty"`
+	Model              string        `json:"model"`
+	EnabledCreditTypes []string      `json:"enabledCreditTypes,omitempty"`
+	Request            GeminiRequest `json:"request"`
 }
 
 // GeminiRequest Gemini 请求内容
@@ -19,8 +21,10 @@ type GeminiRequest struct {
 	GenerationConfig  *GeminiGenerationConfig `json:"generationConfig,omitempty"`
 	Tools             []GeminiToolDeclaration `json:"tools,omitempty"`
 	ToolConfig        *GeminiToolConfig       `json:"toolConfig,omitempty"`
+	Labels            map[string]string       `json:"labels,omitempty"`
 	SafetySettings    []GeminiSafetySetting   `json:"safetySettings,omitempty"`
 	SessionID         string                  `json:"sessionId,omitempty"`
+	ContinuationToken string                  `json:"continuationToken,omitempty"`
 }
 
 // GeminiContent Gemini 内容
@@ -140,9 +144,60 @@ type GeminiSafetySetting struct {
 
 // V1InternalResponse v1internal 响应包装
 type V1InternalResponse struct {
-	Response     GeminiResponse `json:"response"`
-	ResponseID   string         `json:"responseId,omitempty"`
-	ModelVersion string         `json:"modelVersion,omitempty"`
+	Response             GeminiResponse              `json:"response"`
+	TraceID              string                      `json:"traceId,omitempty"`
+	ResponseID           string                      `json:"responseId,omitempty"`
+	ModelVersion         string                      `json:"modelVersion,omitempty"`
+	ModelLifecycleStatus string                      `json:"modelLifecycleStatus,omitempty"`
+	ConsumedCredits      []AvailableCredit           `json:"consumedCredits,omitempty"`
+	RemainingCredits     []AvailableCredit           `json:"remainingCredits,omitempty"`
+	Metadata             *V1InternalResponseMetadata `json:"metadata,omitempty"`
+}
+
+// V1InternalResponseMetadata v1internal 外层响应元数据（含逐帧 L2 风控信号）
+type V1InternalResponseMetadata struct {
+	SafetySignals *SafetySignals `json:"safetySignals,omitempty"`
+}
+
+// SafetySignals 服务端逐帧回传的 L2 安全分类器判定结果
+type SafetySignals struct {
+	IntrospectionVerdicts *IntrospectionVerdicts `json:"introspectionVerdicts,omitempty"`
+	EmbeddingVerdicts     *EmbeddingVerdicts     `json:"embeddingVerdicts,omitempty"`
+	SybillVerdicts        *SybillVerdicts        `json:"sybillVerdicts,omitempty"`
+	IntrospectionScores   *IntrospectionScores   `json:"introspectionScores,omitempty"`
+}
+
+type IntrospectionVerdicts struct {
+	Results []SafetyVerdictResult `json:"results,omitempty"`
+}
+
+type EmbeddingVerdicts struct {
+	Results []SafetyVerdictResult `json:"results,omitempty"`
+}
+
+type SybillVerdicts struct {
+	Verdict string `json:"verdict,omitempty"`
+}
+
+type SafetyVerdictResult struct {
+	Name    string `json:"name,omitempty"`
+	Label   string `json:"label,omitempty"`
+	Corpus  string `json:"corpus,omitempty"`
+	Verdict string `json:"verdict,omitempty"` // VERDICT_UNSPECIFIED | NON_VIOLATIVE | VIOLATIVE
+}
+
+type IntrospectionScores struct {
+	Results []IntrospectionScoreResult `json:"results,omitempty"`
+}
+
+type IntrospectionScoreResult struct {
+	Name       string                   `json:"name,omitempty"`
+	HeadScores []IntrospectionHeadScore `json:"headScores,omitempty"`
+}
+
+type IntrospectionHeadScore struct {
+	Label string  `json:"label,omitempty"`
+	Score float64 `json:"score,omitempty"`
 }
 
 // GeminiResponse Gemini 响应
@@ -170,6 +225,7 @@ type GeminiCandidate struct {
 	FinishReason      string                   `json:"finishReason,omitempty"`
 	Index             int                      `json:"index,omitempty"`
 	GroundingMetadata *GeminiGroundingMetadata `json:"groundingMetadata,omitempty"`
+	ContinuationToken string                   `json:"continuationToken,omitempty"`
 }
 
 // GeminiTokenDetail Gemini token 详情（按模态分类）

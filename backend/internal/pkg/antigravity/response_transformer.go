@@ -24,6 +24,8 @@ var refusalFinishReasons = map[string]bool{
 	"BLOCKLIST":          true,
 	"IMAGE_SAFETY":       true,
 	"RECITATION":         true,
+	"MODEL_ARMOR":        true,
+	"JAILBREAK":          true,
 }
 
 // invalidOutputFinishReasons 是模型产出的调用或响应无效的结束原因。

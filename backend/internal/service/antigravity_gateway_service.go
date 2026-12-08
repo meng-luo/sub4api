@@ -156,14 +156,15 @@ func (e *PromptTooLongError) Error() string {
 
 // AntigravityGatewayService 处理 Antigravity 平台的 API 转发
 type AntigravityGatewayService struct {
-	accountRepo       AccountRepository
-	tokenProvider     *AntigravityTokenProvider
-	rateLimitService  *RateLimitService
-	httpUpstream      HTTPUpstream
-	settingService    *SettingService
-	cache             GatewayCache // 用于模型级限流时清除粘性会话绑定
-	schedulerSnapshot *SchedulerSnapshotService
-	internal500Cache  Internal500CounterCache // INTERNAL 500 渐进惩罚计数器
+	accountRepo          AccountRepository
+	tokenProvider        *AntigravityTokenProvider
+	rateLimitService     *RateLimitService
+	httpUpstream         HTTPUpstream
+	settingService       *SettingService
+	cache                GatewayCache // 用于模型级限流时清除粘性会话绑定
+	schedulerSnapshot    *SchedulerSnapshotService
+	internal500Cache     Internal500CounterCache // INTERNAL 500 渐进惩罚计数器
+	controlClientFactory func(proxyURL string) (antigravityControlClient, error)
 }
 
 func (s *AntigravityGatewayService) upstreamErrorBodyReadLimit() int64 {
@@ -749,8 +750,62 @@ func injectIdentityPatchToGeminiRequest(body []byte) ([]byte, error) {
 	return json.Marshal(request)
 }
 
+// prepareAntigravityTurn 统一准备单次转发的账号级 UA 上下文、轨迹元数据、ACL 登记与 L2 风控观测器。
+func (s *AntigravityGatewayService) prepareAntigravityTurn(
+	ctx context.Context,
+	c *gin.Context,
+	account *Account,
+	proxyURL, accessToken, mappedModel, sessionHash string,
+	rawBody []byte,
+) (context.Context, *antigravity.RequestEnvelopeMeta) {
+	ctx = withAntigravityAccountContext(ctx, account)
+	if account != nil {
+		beginAntigravityRiskObservation(c, account.ID)
+	}
+	sessionSeed := deriveAntigravitySessionSeed(c, sessionHash, rawBody)
+	modelEnum := defaultAntigravityModelCatalog.LookupModelEnum(account, mappedModel)
+	entry, meta := defaultAntigravityTrajectoryStore.acquireTurn(account, sessionSeed, modelEnum)
+	s.ensureTrajectoryACLRegistered(ctx, account, proxyURL, accessToken, entry)
+	return ctx, &meta
+}
+
+func deriveAntigravitySessionSeed(c *gin.Context, sessionHash string, rawBody []byte) string {
+	if s := strings.TrimSpace(sessionHash); s != "" {
+		return "hash:" + s
+	}
+	if sid := strings.TrimSpace(getSessionID(c)); sid != "" {
+		return "hdr:" + sid
+	}
+	if len(rawBody) > 0 {
+		if firstUser := strings.TrimSpace(gjson.GetBytes(rawBody, "messages.0.content").Raw); firstUser != "" {
+			return "msg:" + firstUser
+		}
+		if firstGemini := strings.TrimSpace(gjson.GetBytes(rawBody, "contents.0.parts.0.text").String()); firstGemini != "" {
+			return "gem:" + firstGemini
+		}
+	}
+	return ""
+}
+
+// resolveAntigravityResponseTraceID 综合响应头（x-cloudaicompanion-trace-id / x-request-id）
+// 与 SSE 外层帧 traceId，返回最可靠的上游追踪 ID。
+func resolveAntigravityResponseTraceID(c *gin.Context, headers http.Header) string {
+	if tid := antigravity.ExtractUpstreamTraceID(headers); tid != "" {
+		return tid
+	}
+	if obs := antigravityRiskObserverFromContext(c); obs != nil {
+		return obs.TraceID()
+	}
+	return ""
+}
+
 // wrapV1InternalRequest 包装请求为 v1internal 格式
 func (s *AntigravityGatewayService) wrapV1InternalRequest(projectID, model string, originalBody []byte) ([]byte, error) {
+	return s.wrapV1InternalRequestWithMeta(projectID, model, originalBody, nil)
+}
+
+// wrapV1InternalRequestWithMeta 包装请求为 v1internal 格式，并注入 agy 标准 5 段 requestId、10 键 labels 与正 uint64 sessionId。
+func (s *AntigravityGatewayService) wrapV1InternalRequestWithMeta(projectID, model string, originalBody []byte, meta *antigravity.RequestEnvelopeMeta) ([]byte, error) {
 	var request any
 	if err := json.Unmarshal(originalBody, &request); err != nil {
 		return nil, fmt.Errorf("解析请求体失败: %w", err)
@@ -760,9 +815,50 @@ func (s *AntigravityGatewayService) wrapV1InternalRequest(projectID, model strin
 		return nil, errAntigravityProjectIDRequired
 	}
 
+	var resolvedMeta antigravity.RequestEnvelopeMeta
+	if meta != nil {
+		resolvedMeta = *meta
+	}
+	if strings.TrimSpace(resolvedMeta.CascadeID) == "" {
+		resolvedMeta.CascadeID = uuid.New().String()
+	}
+	if strings.TrimSpace(resolvedMeta.RootCascadeID) == "" {
+		resolvedMeta.RootCascadeID = resolvedMeta.CascadeID
+	}
+	if strings.TrimSpace(resolvedMeta.TrajectoryID) == "" {
+		resolvedMeta.TrajectoryID = resolvedMeta.CascadeID
+	}
+
+	if reqMap, ok := request.(map[string]any); ok {
+		// 注入完整 10 键风控 labels（若调用方已显式传入则仅补齐缺失键）
+		labels := antigravity.BuildRequestLabels(
+			resolvedMeta.CascadeID,
+			resolvedMeta.RootCascadeID,
+			resolvedMeta.TrajectoryID,
+			resolvedMeta.ModelEnum,
+			model,
+			resolvedMeta.StepIndex,
+		)
+		if existing, ok := reqMap["labels"].(map[string]any); ok && len(existing) > 0 {
+			for k, v := range existing {
+				if vs, ok := v.(string); ok && strings.TrimSpace(vs) != "" {
+					labels[k] = vs
+				}
+			}
+		}
+		reqMap["labels"] = labels
+
+		// 统一收敛 sessionId 为正 uint64 字符串（避免缺失或透传外部客户端 ID）
+		if sid := strings.TrimSpace(resolvedMeta.SessionID); sid != "" {
+			reqMap["sessionId"] = sid
+		} else if existingSID, ok := reqMap["sessionId"].(string); !ok || strings.TrimSpace(existingSID) == "" || strings.HasPrefix(strings.TrimSpace(existingSID), "-") {
+			reqMap["sessionId"] = antigravity.DeriveUint64SessionID(resolvedMeta.TrajectoryID)
+		}
+	}
+
 	wrapped := map[string]any{
 		"project":     projectID,
-		"requestId":   "agent-" + uuid.New().String(),
+		"requestId":   antigravity.BuildRequestID("agent", resolvedMeta.CascadeID, resolvedMeta.TrajectoryID, resolvedMeta.StepIndex, resolvedMeta.TimestampMs),
 		"userAgent":   "antigravity", // 固定值，与官方客户端一致
 		"requestType": "agent",
 		"model":       model,

@@ -40,7 +40,11 @@ func (s *AntigravityGatewayService) observeAntigravityGeminiSSELine(c *gin.Conte
 	// wrapper and direct Gemini response shapes. The main stream handler will
 	// unwrap the same line for business processing, so unwrapping here would be
 	// duplicate work on every SSE event.
-	observer.ObserveGemini([]byte(payload))
+	rawBytes := []byte(payload)
+	observer.ObserveGemini(rawBytes)
+	if riskObs := antigravityRiskObserverFromContext(c); riskObs != nil {
+		riskObs.ObserveEnvelopePayload(rawBytes)
+	}
 }
 
 // antigravityClientWriter 封装流式响应的客户端写入，自动检测断开并标记。
@@ -453,6 +457,10 @@ func (s *AntigravityGatewayService) handleGeminiStreamToNonStreaming(c *gin.Cont
 			payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
 			if payload == "" || payload == "[DONE]" {
 				continue
+			}
+
+			if riskObs := antigravityRiskObserverFromContext(c); riskObs != nil {
+				riskObs.ObserveEnvelopePayload([]byte(payload))
 			}
 
 			// 解包 v1internal 响应
@@ -872,6 +880,10 @@ func (s *AntigravityGatewayService) collectClaudeStreamResponse(c *gin.Context, 
 			payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
 			if payload == "" || payload == "[DONE]" {
 				continue
+			}
+
+			if riskObs := antigravityRiskObserverFromContext(c); riskObs != nil {
+				riskObs.ObserveEnvelopePayload([]byte(payload))
 			}
 
 			// 解包 v1internal 响应

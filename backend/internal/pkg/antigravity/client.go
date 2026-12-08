@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/proxyurl"
@@ -286,24 +287,62 @@ const (
 	clientTimeout = 10 * time.Second
 )
 
-func NewClient(proxyURL string) (*Client, error) {
-	client := &http.Client{
-		Timeout: clientTimeout,
+var (
+	pooledTransportsMu sync.RWMutex
+	pooledTransports   = make(map[string]*http.Transport)
+)
+
+// getOrCreatePooledTransport 按规范化代理 URL 复用 http.Transport，
+// 避免控制面（OAuth/Quota/LoadCodeAssist/TrajectoryACL）每次调用新建连接池触发频繁 TLS 握手。
+func getOrCreatePooledTransport(cacheKey string, parsed *url.URL) (*http.Transport, error) {
+	pooledTransportsMu.RLock()
+	tr, ok := pooledTransports[cacheKey]
+	pooledTransportsMu.RUnlock()
+	if ok {
+		return tr, nil
 	}
 
-	_, parsed, err := proxyurl.Parse(proxyURL)
+	transport := &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout:   proxyDialTimeout,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   16,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   proxyTLSHandshakeTimeout,
+		ExpectContinueTimeout: 1 * time.Second,
+		ForceAttemptHTTP2:     true,
+	}
+	if parsed != nil {
+		if err := proxyutil.ConfigureTransportProxy(transport, parsed); err != nil {
+			return nil, fmt.Errorf("configure proxy: %w", err)
+		}
+	}
+
+	pooledTransportsMu.Lock()
+	if existing, exists := pooledTransports[cacheKey]; exists {
+		pooledTransportsMu.Unlock()
+		transport.CloseIdleConnections()
+		return existing, nil
+	}
+	pooledTransports[cacheKey] = transport
+	pooledTransportsMu.Unlock()
+	return transport, nil
+}
+
+func NewClient(proxyURL string) (*Client, error) {
+	normalized, parsed, err := proxyurl.Parse(proxyURL)
 	if err != nil {
 		return nil, err
 	}
+	client := &http.Client{
+		Timeout: clientTimeout,
+	}
 	if parsed != nil {
-		transport := &http.Transport{
-			DialContext: (&net.Dialer{
-				Timeout: proxyDialTimeout,
-			}).DialContext,
-			TLSHandshakeTimeout: proxyTLSHandshakeTimeout,
-		}
-		if err := proxyutil.ConfigureTransportProxy(transport, parsed); err != nil {
-			return nil, fmt.Errorf("configure proxy: %w", err)
+		transport, err := getOrCreatePooledTransport(normalized, parsed)
+		if err != nil {
+			return nil, err
 		}
 		client.Transport = transport
 	}
@@ -654,15 +693,19 @@ type ModelQuotaInfo struct {
 
 // ModelInfo 模型信息
 type ModelInfo struct {
-	QuotaInfo          *ModelQuotaInfo `json:"quotaInfo,omitempty"`
-	DisplayName        string          `json:"displayName,omitempty"`
-	SupportsImages     *bool           `json:"supportsImages,omitempty"`
-	SupportsThinking   *bool           `json:"supportsThinking,omitempty"`
-	ThinkingBudget     *int            `json:"thinkingBudget,omitempty"`
-	Recommended        *bool           `json:"recommended,omitempty"`
-	MaxTokens          *int            `json:"maxTokens,omitempty"`
-	MaxOutputTokens    *int            `json:"maxOutputTokens,omitempty"`
-	SupportedMimeTypes map[string]bool `json:"supportedMimeTypes,omitempty"`
+	QuotaInfo            *ModelQuotaInfo `json:"quotaInfo,omitempty"`
+	DisplayName          string          `json:"displayName,omitempty"`
+	Model                string          `json:"model,omitempty"` // 服务端内部枚举，如 MODEL_PLACEHOLDER_M532（对应 labels.model_enum）
+	APIProvider          string          `json:"apiProvider,omitempty"`
+	ModelProvider        string          `json:"modelProvider,omitempty"`
+	ModelLifecycleStatus string          `json:"modelLifecycleStatus,omitempty"`
+	SupportsImages       *bool           `json:"supportsImages,omitempty"`
+	SupportsThinking     *bool           `json:"supportsThinking,omitempty"`
+	ThinkingBudget       *int            `json:"thinkingBudget,omitempty"`
+	Recommended          *bool           `json:"recommended,omitempty"`
+	MaxTokens            *int            `json:"maxTokens,omitempty"`
+	MaxOutputTokens      *int            `json:"maxOutputTokens,omitempty"`
+	SupportedMimeTypes   map[string]bool `json:"supportedMimeTypes,omitempty"`
 }
 
 // DeprecatedModelInfo 废弃模型转发信息
@@ -881,10 +924,7 @@ func (c *Client) SetUserSettings(ctx context.Context, accessToken string) (*SetU
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "*/*")
 	req.Header.Set("User-Agent", GetUserAgentForContext(ctx))
-	req.Header.Set("X-Goog-Api-Client", "gl-node/22.21.1")
-	req.Host = "daily-cloudcode-pa.googleapis.com"
 
 	resp, err := servertiming.Do(c.httpClient, req)
 	if err != nil {
@@ -924,10 +964,7 @@ func (c *Client) FetchUserInfo(ctx context.Context, accessToken, projectID strin
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "*/*")
 	req.Header.Set("User-Agent", GetUserAgentForContext(ctx))
-	req.Header.Set("X-Goog-Api-Client", "gl-node/22.21.1")
-	req.Host = "daily-cloudcode-pa.googleapis.com"
 
 	resp, err := servertiming.Do(c.httpClient, req)
 	if err != nil {

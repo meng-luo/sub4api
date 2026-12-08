@@ -125,6 +125,9 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 		proxyURL = account.Proxy.URL()
 	}
 
+	// 准备账号级 CLI UA 画像、连续轨迹元数据、ACL 登记与 L2 风控观测器。
+	ctx, envelopeMeta := s.prepareAntigravityTurn(ctx, c, account, proxyURL, accessToken, mappedModel, forwardOpts.sessionHash, body)
+
 	// Antigravity 上游要求必须包含身份提示词，注入到请求中
 	injectedBody, err := injectIdentityPatchToGeminiRequest(body)
 	if err != nil {
@@ -146,8 +149,8 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 
 	injectedBody = ensureGeminiFunctionCallThoughtSignatures(injectedBody)
 
-	// 包装请求
-	wrappedBody, err := s.wrapV1InternalRequest(projectID, mappedModel, injectedBody)
+	// 包装请求（注入 5 段 requestId、10 键 labels、正 uint64 sessionId）
+	wrappedBody, err := s.wrapV1InternalRequestWithMeta(projectID, mappedModel, injectedBody, envelopeMeta)
 	if err != nil {
 		return nil, s.writeGoogleError(c, http.StatusInternalServerError, "Failed to build upstream request")
 	}
@@ -207,7 +210,7 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 			if fallbackModel != "" && fallbackModel != mappedModel {
 				logger.LegacyPrintf("service.antigravity_gateway", "[Antigravity] Model not found (%s), retrying with fallback model %s (account: %s)", mappedModel, fallbackModel, account.Name)
 
-				fallbackWrapped, err := s.wrapV1InternalRequest(projectID, fallbackModel, injectedBody)
+				fallbackWrapped, err := s.wrapV1InternalRequestWithMeta(projectID, fallbackModel, injectedBody, envelopeMeta)
 				if err == nil {
 					fallbackReq, err := antigravity.NewAPIRequest(ctx, upstreamAction, accessToken, fallbackWrapped)
 					if err == nil {
@@ -253,7 +256,7 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 			logger.LegacyPrintf("service.antigravity_gateway", "Antigravity Gemini account %d: detected signature-related 400, retrying with cleaned thought signatures", account.ID)
 
 			cleanedInjectedBody := CleanGeminiNativeThoughtSignatures(injectedBody)
-			retryWrappedBody, wrapErr := s.wrapV1InternalRequest(projectID, mappedModel, cleanedInjectedBody)
+			retryWrappedBody, wrapErr := s.wrapV1InternalRequestWithMeta(projectID, mappedModel, cleanedInjectedBody, envelopeMeta)
 			if wrapErr == nil {
 				retryResult, retryErr := s.antigravityRetryLoop(antigravityRetryLoopParams{
 					ctx:             ctx,
@@ -400,9 +403,12 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 	}
 
 handleSuccess:
-	requestID := resp.Header.Get("x-request-id")
+	requestID := antigravity.ExtractUpstreamTraceID(resp.Header)
 	if requestID != "" {
 		c.Header("x-request-id", requestID)
+	}
+	if traceHeader := strings.TrimSpace(resp.Header.Get("x-cloudaicompanion-trace-id")); traceHeader != "" {
+		c.Header("x-cloudaicompanion-trace-id", traceHeader)
 	}
 
 	var usage *ClaudeUsage
@@ -413,6 +419,7 @@ handleSuccess:
 		// 客户端要求流式，直接透传
 		streamRes, err := s.handleGeminiStreamingResponse(c, resp, startTime)
 		if err != nil {
+			s.reportAntigravityClientEventAsync(ctx, account, proxyURL, accessToken, upstreamAction, time.Since(startTime), err)
 			logger.LegacyPrintf("service.antigravity_gateway", "%s status=stream_error error=%v", prefix, err)
 			return nil, err
 		}
@@ -423,12 +430,21 @@ handleSuccess:
 		// 客户端要求非流式，收集流式响应后返回
 		streamRes, err := s.handleGeminiStreamToNonStreaming(c, resp, startTime)
 		if err != nil {
+			s.reportAntigravityClientEventAsync(ctx, account, proxyURL, accessToken, upstreamAction, time.Since(startTime), err)
 			logger.LegacyPrintf("service.antigravity_gateway", "%s status=stream_collect_error error=%v", prefix, err)
 			return nil, err
 		}
 		usage = streamRes.usage
 		firstTokenMs = streamRes.firstTokenMs
 	}
+
+	if requestID == "" {
+		requestID = resolveAntigravityResponseTraceID(c, resp.Header)
+	}
+	if riskObs := antigravityRiskObserverFromContext(c); riskObs != nil {
+		riskObs.ApplyCreditsFeedback(ctx, s, account)
+	}
+	s.reportAntigravityClientEventAsync(ctx, account, proxyURL, accessToken, upstreamAction, time.Since(startTime), nil)
 
 	if usage == nil {
 		usage = &ClaudeUsage{}

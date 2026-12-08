@@ -802,11 +802,13 @@ func antigravityCompatIntPtr(v int) *int { return &v }
 func TestAntigravityCompatRoutesByMappedModelFamily(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	tests := []struct {
-		model         string
-		wantSessionID bool
+		model           string
+		wantUsedClaude  string
+		wantUsedNonGem  string
+		wantToolConfig  bool
 	}{
-		{model: "gemini-3.1-pro-high", wantSessionID: false},
-		{model: "claude-sonnet-4-5", wantSessionID: true},
+		{model: "gemini-3.1-pro-high", wantUsedClaude: "false", wantUsedNonGem: "false", wantToolConfig: false},
+		{model: "claude-sonnet-4-5", wantUsedClaude: "true", wantUsedNonGem: "true", wantToolConfig: true},
 	}
 
 	for _, tt := range tests {
@@ -828,7 +830,10 @@ func TestAntigravityCompatRoutesByMappedModelFamily(t *testing.T) {
 			require.NotNil(t, result)
 			require.Len(t, upstream.requestBodies, 1)
 			require.Equal(t, tt.model, gjson.GetBytes(upstream.requestBodies[0], "model").String())
-			require.Equal(t, tt.wantSessionID, gjson.GetBytes(upstream.requestBodies[0], "request.sessionId").Exists())
+			require.True(t, gjson.GetBytes(upstream.requestBodies[0], "request.sessionId").Exists())
+			require.Equal(t, tt.wantUsedClaude, gjson.GetBytes(upstream.requestBodies[0], "request.labels.used_claude").String())
+			require.Equal(t, tt.wantUsedNonGem, gjson.GetBytes(upstream.requestBodies[0], "request.labels.used_non_gemini_model").String())
+			require.Equal(t, tt.wantToolConfig, gjson.GetBytes(upstream.requestBodies[0], "request.toolConfig").Exists())
 		})
 	}
 }

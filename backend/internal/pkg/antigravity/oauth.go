@@ -33,8 +33,18 @@ const (
 	// AntigravityUserAgentVersionEnv 是 Antigravity User-Agent 版本号的环境变量名。
 	AntigravityUserAgentVersionEnv = "ANTIGRAVITY_USER_AGENT_VERSION"
 
-	// DefaultUserAgentVersion 是未通过环境变量或后台设置覆盖时使用的默认版本号。
-	DefaultUserAgentVersion = "2.23.0"
+	// DefaultUserAgentVersion 是未通过环境变量或后台设置覆盖时使用的默认版本号（对齐 agy CLI 实测版本）。
+	DefaultUserAgentVersion = "1.5.26"
+
+	// DefaultUserAgentCL / OSType / Arch / AuthMethod 对齐 agy CLI 实测 User-Agent 结构：
+	// antigravity/cli/<version> (aidev_client; os_type=<os>; arch=<arch>; cl=<CL>; auth_method=<method>)
+	DefaultUserAgentCL         = "1038183979"
+	DefaultUserAgentOSType     = "darwin"
+	DefaultUserAgentArch       = "arm64"
+	DefaultUserAgentAuthMethod = "consumer"
+
+	// ConsumerDefaultProject 消费级账号的默认信封 project（agy CLI 实测固定值）。
+	ConsumerDefaultProject = "aicode-consumers"
 
 	// 固定的 redirect_uri（用户需手动复制 code）
 	RedirectURI = "http://localhost:8085/callback"
@@ -120,17 +130,79 @@ func GetUserAgentVersionForContext(ctx context.Context) string {
 	return defaultUserAgentVersion
 }
 
+// UserAgentProfile 描述单账号或单请求维度的 agy CLI User-Agent 参数。
+// 为空的字段会自动回退到默认值。
+type UserAgentProfile struct {
+	Version              string
+	OSType               string
+	Arch                 string
+	CL                   string
+	AuthMethod           string
+	DataCollectionOptOut bool // 对应 agy codeassistclient.userAgent 的 datacollection_opt_in=false
+}
+
+type userAgentProfileContextKey struct{}
+
+// WithUserAgentProfile 将账号级 User-Agent 画像注入 context，使所有下游请求与控制面调用保持一致。
+func WithUserAgentProfile(ctx context.Context, profile UserAgentProfile) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, userAgentProfileContextKey{}, profile)
+}
+
+// UserAgentProfileFromContext 从 context 读取账号级 User-Agent 画像。
+func UserAgentProfileFromContext(ctx context.Context) (UserAgentProfile, bool) {
+	if ctx == nil {
+		return UserAgentProfile{}, false
+	}
+	profile, ok := ctx.Value(userAgentProfileContextKey{}).(UserAgentProfile)
+	return profile, ok
+}
+
+// BuildUserAgentWithProfile 使用指定版本号与画像构造 agy CLI 风格 User-Agent。
+func BuildUserAgentWithProfile(version string, profile UserAgentProfile) string {
+	ver := NormalizeUserAgentVersion(version)
+	if ver == "" {
+		ver = NormalizeUserAgentVersion(profile.Version)
+	}
+	if ver == "" {
+		ver = defaultUserAgentVersion
+	}
+	osType := sanitizeUserAgentToken(profile.OSType, DefaultUserAgentOSType)
+	arch := sanitizeUserAgentToken(profile.Arch, DefaultUserAgentArch)
+	cl := sanitizeUserAgentToken(profile.CL, DefaultUserAgentCL)
+	authMethod := sanitizeUserAgentToken(profile.AuthMethod, DefaultUserAgentAuthMethod)
+	parts := []string{
+		"aidev_client",
+		"os_type=" + osType,
+		"arch=" + arch,
+		"cl=" + cl,
+		"auth_method=" + authMethod,
+	}
+	if profile.DataCollectionOptOut {
+		parts = append(parts, "datacollection_opt_in=false")
+	}
+	return fmt.Sprintf("antigravity/cli/%s (%s)", ver, strings.Join(parts, "; "))
+}
+
+func sanitizeUserAgentToken(val, fallback string) string {
+	val = strings.TrimSpace(val)
+	if val == "" || strings.ContainsAny(val, " \t\r\n;()") {
+		return fallback
+	}
+	return val
+}
+
 // BuildUserAgent 使用指定版本号构造 User-Agent；版本为空或非法时回退默认值。
 func BuildUserAgent(version string) string {
-	if normalized := NormalizeUserAgentVersion(version); normalized != "" {
-		return fmt.Sprintf("antigravity/hub/%s windows/amd64", normalized)
-	}
-	return fmt.Sprintf("antigravity/hub/%s windows/amd64", defaultUserAgentVersion)
+	return BuildUserAgentWithProfile(version, UserAgentProfile{})
 }
 
 // GetUserAgentForContext 返回当前请求应使用的 User-Agent。
 func GetUserAgentForContext(ctx context.Context) string {
-	return BuildUserAgent(GetUserAgentVersionForContext(ctx))
+	profile, _ := UserAgentProfileFromContext(ctx)
+	return BuildUserAgentWithProfile(GetUserAgentVersionForContext(ctx), profile)
 }
 
 // GetUserAgent 返回当前配置的 User-Agent。

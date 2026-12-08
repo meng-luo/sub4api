@@ -50,6 +50,7 @@ func (f *AntigravityQuotaFetcher) CanFetch(account *Account) bool {
 
 // FetchQuota 获取 Antigravity 账户额度信息
 func (f *AntigravityQuotaFetcher) FetchQuota(ctx context.Context, account *Account, proxyURL string) (*QuotaResult, error) {
+	ctx = withAntigravityAccountContext(ctx, account)
 	accessToken := account.GetCredential("access_token")
 	projectID := account.GetCredential("project_id")
 
@@ -88,6 +89,10 @@ func (f *AntigravityQuotaFetcher) FetchQuota(ctx context.Context, account *Accou
 		return nil, err
 	}
 
+	// 缓存每账号的模型目录元数据（model_enum 如 MODEL_PLACEHOLDER_Mxxx / maxOutputTokens / lifecycleStatus），
+	// 供网关层填充 request.labels.model_enum。
+	defaultAntigravityModelCatalog.Record(account, modelsResp)
+
 	// 调用 LoadCodeAssist 获取订阅等级和 AI Credits 余额（非关键路径，失败不影响主流程）
 	tierRaw, tierNormalized, loadResp := f.fetchSubscriptionTier(ctx, client, accessToken)
 
@@ -100,6 +105,11 @@ func (f *AntigravityQuotaFetcher) FetchQuota(ctx context.Context, account *Accou
 		slog.Warn("failed to fetch antigravity quota summary", "account_id", account.ID, "error", err)
 	} else {
 		usageInfo.AntigravityQuotaGroups = buildAntigravityQuotaGroups(summary)
+	}
+
+	// L1 策略同步（Pin listExperiments + diff 观测 fetchAdminControls），非关键路径。
+	if f.cfg != nil && f.cfg.Gateway.AntigravityL1PolicySync {
+		syncAntigravityL1Policies(ctx, client, account, baseURL, accessToken, projectID)
 	}
 
 	return &QuotaResult{

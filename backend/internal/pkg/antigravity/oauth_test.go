@@ -15,29 +15,31 @@ import (
 	"time"
 )
 
-func TestBuildUserAgentUsesHubClientFamily(t *testing.T) {
-	if got := BuildUserAgent(" 2.23.0 "); got != "antigravity/hub/2.23.0 windows/amd64" {
-		t.Fatalf("Hub client family must be sent with the configured version: %q", got)
+func TestBuildUserAgentUsesCLIClientFamily(t *testing.T) {
+	want := "antigravity/cli/1.5.26 (aidev_client; os_type=darwin; arch=arm64; cl=1038183979; auth_method=consumer)"
+	if got := BuildUserAgent(" 1.5.26 "); got != want {
+		t.Fatalf("CLI client family must be sent with the configured version: got %q, want %q", got, want)
 	}
 }
 
 func TestBuildUserAgentValidatesCustomVersion(t *testing.T) {
 	previous := defaultUserAgentVersion
-	defaultUserAgentVersion = "2.23.0"
+	defaultUserAgentVersion = "1.5.26"
 	t.Cleanup(func() { defaultUserAgentVersion = previous })
+	const suffix = " (aidev_client; os_type=darwin; arch=arm64; cl=1038183979; auth_method=consumer)"
 	for _, tc := range []struct {
 		version string
 		want    string
 	}{
-		{version: " 3.4.5 ", want: "antigravity/hub/3.4.5 windows/amd64"},
-		{version: "", want: "antigravity/hub/2.23.0 windows/amd64"},
-		{version: "hub/3.4.5", want: "antigravity/hub/2.23.0 windows/amd64"},
-		{version: "3.4", want: "antigravity/hub/2.23.0 windows/amd64"},
-		{version: "3.4.5\r\nInjected: header", want: "antigravity/hub/2.23.0 windows/amd64"},
+		{version: " 3.4.5 ", want: "antigravity/cli/3.4.5" + suffix},
+		{version: "", want: "antigravity/cli/1.5.26" + suffix},
+		{version: "hub/3.4.5", want: "antigravity/cli/1.5.26" + suffix},
+		{version: "3.4", want: "antigravity/cli/1.5.26" + suffix},
+		{version: "3.4.5\r\nInjected: header", want: "antigravity/cli/1.5.26" + suffix},
 	} {
 		t.Run(tc.version, func(t *testing.T) {
 			if got := BuildUserAgent(tc.version); got != tc.want {
-				t.Fatalf("custom version must be validated before building Hub user agent: got %q, want %q", got, tc.want)
+				t.Fatalf("custom version must be validated before building CLI user agent: got %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -60,33 +62,35 @@ func withTestUserAgentVersionResolver(t *testing.T) {
 func TestGetUserAgentForContextPreservesVersionOverride(t *testing.T) {
 	withTestUserAgentVersionResolver(t)
 	previous := defaultUserAgentVersion
-	defaultUserAgentVersion = "2.23.0"
+	defaultUserAgentVersion = "1.5.26"
 	t.Cleanup(func() { defaultUserAgentVersion = previous })
+	const suffix = " (aidev_client; os_type=darwin; arch=arm64; cl=1038183979; auth_method=consumer)"
 	for _, tc := range []struct {
 		version string
 		want    string
 	}{
-		{version: " 3.4.5 ", want: "antigravity/hub/3.4.5 windows/amd64"},
-		{version: "invalid", want: "antigravity/hub/2.23.0 windows/amd64"},
+		{version: " 3.4.5 ", want: "antigravity/cli/3.4.5" + suffix},
+		{version: "invalid", want: "antigravity/cli/1.5.26" + suffix},
 	} {
 		ctx := context.WithValue(context.Background(), userAgentVersionTestContextKey{}, tc.version)
 		if got := GetUserAgentForContext(ctx); got != tc.want {
-			t.Fatalf("context version override must use Hub family: got %q, want %q", got, tc.want)
+			t.Fatalf("context version override must use CLI family: got %q, want %q", got, tc.want)
 		}
 	}
-	if got := GetUserAgentForContext(nil); got != "antigravity/hub/2.23.0 windows/amd64" {
-		t.Fatalf("nil context must keep the default Hub user agent: %q", got)
+	if got := GetUserAgentForContext(nil); got != "antigravity/cli/1.5.26"+suffix {
+		t.Fatalf("nil context must keep the default CLI user agent: %q", got)
 	}
 }
 
 func TestGetUserAgentEnvironmentOverride(t *testing.T) {
 	const expectedVersionEnv = "SUB2API_TEST_EXPECTED_ANTIGRAVITY_VERSION"
+	const suffix = " (aidev_client; os_type=darwin; arch=arm64; cl=1038183979; auth_method=consumer)"
 	if expected := os.Getenv(expectedVersionEnv); expected != "" {
 		if got := GetDefaultUserAgentVersion(); got != expected {
 			t.Fatalf("environment version must be loaded during initialization: got %q, want %q", got, expected)
 		}
-		if got := GetUserAgent(); got != "antigravity/hub/"+expected+" windows/amd64" {
-			t.Fatalf("environment override must keep Hub family: %q", got)
+		if got := GetUserAgent(); got != "antigravity/cli/"+expected+suffix {
+			t.Fatalf("environment override must keep CLI family: got %q", got)
 		}
 		return
 	}
@@ -95,7 +99,7 @@ func TestGetUserAgentEnvironmentOverride(t *testing.T) {
 		want    string
 	}{
 		{version: " 3.4.5 ", want: "3.4.5"},
-		{version: "invalid", want: "2.23.0"},
+		{version: "invalid", want: "1.5.26"},
 	} {
 		t.Run(tc.version, func(t *testing.T) {
 			binary, err := os.Executable()
@@ -796,11 +800,12 @@ func TestConstants_值正确(t *testing.T) {
 	if RedirectURI != "http://localhost:8085/callback" {
 		t.Errorf("RedirectURI 不匹配: got %s", RedirectURI)
 	}
-	if DefaultUserAgentVersion != "2.23.0" {
-		t.Errorf("default Hub version must match the verified upstream release: got %s", DefaultUserAgentVersion)
+	if DefaultUserAgentVersion != "1.5.26" {
+		t.Errorf("default CLI version must match the verified agy release: got %s", DefaultUserAgentVersion)
 	}
-	if GetUserAgent() != "antigravity/hub/2.23.0 windows/amd64" {
-		t.Errorf("UserAgent 不匹配: got %s", GetUserAgent())
+	wantUA := "antigravity/cli/1.5.26 (aidev_client; os_type=darwin; arch=arm64; cl=1038183979; auth_method=consumer)"
+	if GetUserAgent() != wantUA {
+		t.Errorf("UserAgent 不匹配: got %s, want %s", GetUserAgent(), wantUA)
 	}
 	if SessionTTL != 30*time.Minute {
 		t.Errorf("SessionTTL 不匹配: got %v", SessionTTL)

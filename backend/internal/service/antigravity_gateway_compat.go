@@ -219,6 +219,7 @@ func (s *AntigravityGatewayService) forwardAntigravityCompat(
 	if err != nil {
 		return nil, err
 	}
+	ctx = withAntigravityAccountContext(ctx, account)
 
 	result, err := s.antigravityRetryLoop(antigravityRetryLoopParams{
 		ctx:             ctx,
@@ -289,7 +290,9 @@ func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
 		_ = s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
 	}
-	geminiBody, err := s.buildAntigravityCompatGeminiBody(ctx, request.claudeBody, &claudeRequest, projectID, mappedModel)
+	proxyURL := antigravityCompatProxyURL(account)
+	ctx, envelopeMeta := s.prepareAntigravityTurn(ctx, c, account, proxyURL, accessToken, mappedModel, "", request.originalBody)
+	geminiBody, err := s.buildAntigravityCompatGeminiBodyWithMeta(ctx, request.claudeBody, &claudeRequest, projectID, mappedModel, envelopeMeta)
 	if err != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "Invalid request")
 	}
@@ -299,7 +302,7 @@ func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
 		request:      request,
 		billingModel: mappedModel,
 		prefix:       logPrefix(getSessionID(c), account.Name),
-		proxyURL:     antigravityCompatProxyURL(account),
+		proxyURL:     proxyURL,
 		accessToken:  accessToken,
 		geminiBody:   geminiBody,
 	}, nil
@@ -311,6 +314,17 @@ func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBody(
 	claudeRequest *antigravity.ClaudeRequest,
 	projectID string,
 	mappedModel string,
+) ([]byte, error) {
+	return s.buildAntigravityCompatGeminiBodyWithMeta(ctx, claudeBody, claudeRequest, projectID, mappedModel, nil)
+}
+
+func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBodyWithMeta(
+	ctx context.Context,
+	claudeBody []byte,
+	claudeRequest *antigravity.ClaudeRequest,
+	projectID string,
+	mappedModel string,
+	envelopeMeta *antigravity.RequestEnvelopeMeta,
 ) ([]byte, error) {
 	if strings.HasPrefix(strings.ToLower(mappedModel), "gemini-") {
 		body, err := convertClaudeMessagesToGeminiGenerateContent(claudeBody, mappedModel)
@@ -334,11 +348,12 @@ func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBody(
 		if cleaned, cleanErr := cleanGeminiRequest(body); cleanErr == nil {
 			body = cleaned
 		}
-		return s.wrapV1InternalRequest(projectID, mappedModel, body)
+		return s.wrapV1InternalRequestWithMeta(projectID, mappedModel, body, envelopeMeta)
 	}
 
 	options := s.getClaudeTransformOptions(ctx)
 	options.EnableIdentityPatch = true
+	options.EnvelopeMeta = envelopeMeta
 	return antigravity.TransformClaudeToGeminiWithOptions(claudeRequest, projectID, mappedModel, options)
 }
 
@@ -440,17 +455,28 @@ func (s *AntigravityGatewayService) consumeAntigravityCompatResponse(
 		return nil, s.handleAntigravityCompatHTTPError(ctx, c, account, call, resp)
 	}
 
-	requestID := resp.Header.Get("x-request-id")
+	requestID := antigravity.ExtractUpstreamTraceID(resp.Header)
 	if requestID != "" {
 		c.Header("x-request-id", requestID)
 	}
+	if traceHeader := strings.TrimSpace(resp.Header.Get("x-cloudaicompanion-trace-id")); traceHeader != "" {
+		c.Header("x-cloudaicompanion-trace-id", traceHeader)
+	}
 	streamResult, err := s.consumeAntigravityCompatSuccess(c, call, resp)
 	if err != nil {
+		s.reportAntigravityClientEventAsync(ctx, account, call.proxyURL, call.accessToken, "streamGenerateContent", time.Since(call.request.startTime), err)
 		return nil, err
 	}
 	if streamResult.usage == nil {
 		streamResult.usage = &ClaudeUsage{}
 	}
+	if requestID == "" {
+		requestID = resolveAntigravityResponseTraceID(c, resp.Header)
+	}
+	if riskObs := antigravityRiskObserverFromContext(c); riskObs != nil {
+		riskObs.ApplyCreditsFeedback(ctx, s, account)
+	}
+	s.reportAntigravityClientEventAsync(ctx, account, call.proxyURL, call.accessToken, "streamGenerateContent", time.Since(call.request.startTime), nil)
 
 	return &ForwardResult{
 		RequestID:                     requestID,
