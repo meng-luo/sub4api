@@ -129,7 +129,10 @@ func runCodexPassthroughBodyChain(b *testing.B, body []byte, account *Account) {
 	}
 	body = next
 
-	body = normalizeDeepSeekResponsesRequestBody(account, body)
+	body, err = normalizeDeepSeekResponsesRequestBody(account, body)
+	if err != nil {
+		b.Fatal(err)
+	}
 
 	req, _ := http.NewRequest("POST", "https://chatgpt.com/backend-api/codex/responses", nil)
 	next, err = applyCodexRequestMetadata(req, body, account, false)

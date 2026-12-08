@@ -77,7 +77,7 @@ func TestCodexDirectImagesMappingBeforeRouting(t *testing.T) {
 			require.Equal(t, "gpt-image-2.5-flare", gjson.GetBytes(upstream.lastBody, "model").String())
 		})
 	}
-	for _, model := range []string{"gpt-image-1", "gpt-image-future", "gpt-image-2.6-flare-2099-01-01"} {
+	for _, model := range []string{"gpt-image-1", "gpt-image-future", "gpt-image-2.5-flare-2099-01-01"} {
 		body, target, err := buildOpenAIImagesOAuthPayload(&OpenAIImagesRequest{Prompt: "draw"}, model)
 		require.NoError(t, err)
 		require.Equal(t, chatgptCodexURL, target)

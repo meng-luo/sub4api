@@ -2101,6 +2101,7 @@ describe("admin SettingsView platform quota matrix", () => {
     typesafe: { daily: 3, weekly: 0, monthly: null },
     command_code: { daily: 7, weekly: null, monthly: 80 },
     cline: { daily: null, weekly: 45, monthly: 0 },
+    ollama_cloud: { daily: 3, weekly: 30, monthly: 300 },
   };
   const authSources = ["email", "linuxdo", "oidc", "wechat", "github", "google", "dingtalk"] as const;
 
@@ -2110,6 +2111,42 @@ describe("admin SettingsView platform quota matrix", () => {
     const column = ["daily", "weekly", "monthly"].indexOf(window);
     return row!.findAll('input[type="number"]')[column];
   }
+
+  it("预置 ollama_cloud/kimi 等新平台默认配额后不做修改直接保存，payload 仍包含（整体替换不丢行）", async () => {
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse,
+      default_platform_quotas: {
+        anthropic:    { daily: 5, weekly: null, monthly: null },
+        ollama_cloud: { daily: 3, weekly: 30, monthly: 300 },
+        kimi:         { daily: 1, weekly: null, monthly: null },
+        zhipu:        { daily: null, weekly: 2, monthly: null },
+        deepseek:     { daily: null, weekly: null, monthly: 4 },
+        minimax:      { daily: 0.5, weekly: null, monthly: null },
+        opencode_go:  { daily: 0.6, weekly: 6, monthly: 60 },
+      },
+    });
+
+    const wrapper = mountView();
+    await flushPromises();
+    await openUsersTab(wrapper);
+
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    const payload = updateSettings.mock.calls.at(-1)![0] as Record<string, unknown>;
+    const quotas = payload["default_platform_quotas"] as Record<string, Record<string, unknown>>;
+
+    // 整体替换语义下，这些平台配额行必须原样出现在提交 payload 中
+    expect(quotas["ollama_cloud"]).toEqual({ daily: 3, weekly: 30, monthly: 300 });
+    expect(quotas["kimi"]).toEqual({ daily: 1, weekly: null, monthly: null });
+    expect(quotas["zhipu"]).toEqual({ daily: null, weekly: 2, monthly: null });
+    expect(quotas["deepseek"]).toEqual({ daily: null, weekly: null, monthly: 4 });
+    expect(quotas["minimax"]).toEqual({ daily: 0.5, weekly: null, monthly: null });
+    expect(quotas["opencode_go"]).toEqual({ daily: 0.6, weekly: 6, monthly: 60 });
+    // 已知平台不受影响
+    expect(quotas["anthropic"]).toEqual({ daily: 5, weekly: null, monthly: null });
+    wrapper.unmount();
+  });
 
   it("preserves every provider's limits and disabled auth-source quotas when saving an unrelated setting", async () => {
     const sourceSettings = Object.fromEntries(authSources.flatMap((source, index) => [

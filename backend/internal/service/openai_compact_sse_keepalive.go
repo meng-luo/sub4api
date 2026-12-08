@@ -82,13 +82,16 @@ func StartOpenAICompactSSEKeepalive(c *gin.Context, interval time.Duration) func
 // response; the existing adjusted-size accounting still permits failover.
 func (s *OpenAIGatewayService) doOpenAIResponsesUpstream(c *gin.Context, request *http.Request, proxyURL string, account *Account, stream bool) (*http.Response, error) {
 	timing := newOpenAIForwardTiming(c, request, account)
-	request = request.WithContext(timing.context(request.Context()))
+	wireReq := request.WithContext(timing.context(request.Context()))
 	if stream && account != nil && account.Platform == PlatformOpenAI &&
 		!openAICompactClientWantsStream(c) && s.cfg != nil && s.cfg.Gateway.StreamKeepaliveInterval > 0 {
 		stop := startOpenAISSEKeepalive(c, time.Duration(s.cfg.Gateway.StreamKeepaliveInterval)*time.Second)
 		defer stop()
 	}
-	response, err := s.doOpenAIUpstream(request, proxyURL, account)
+	response, err := s.doOpenAIUpstream(wireReq, proxyURL, account)
+	if wireReq.GetBody == nil {
+		request.GetBody = nil
+	}
 	timing.markResponse(response, err)
 	return response, err
 }

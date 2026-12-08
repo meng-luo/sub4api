@@ -111,7 +111,7 @@ func TestOpenAIWSHTTPHandoffHistoryPreservesContext(t *testing.T) {
 		require.False(t, h.complete)
 		require.Empty(t, h.input)
 		require.Empty(t, h.pending)
-		require.Empty(t, h.output.allItems)
+		require.Empty(t, h.output.AllItems())
 	})
 }
 
