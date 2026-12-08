@@ -54,6 +54,7 @@ var codexTurnMetadataKeyOrder = [...]string{
 	"node_repl_auto_review_required",
 	"node_repl_disabled",
 	"workspaces",
+	"code_mode_tool_names",
 	"tool_namespaces_info",
 	"turn_started_at_unix_ms",
 	"history_ingest_requested",

@@ -823,3 +823,27 @@ func TestAnthropicBridges_RespectAnthropicCacheTTL1hInjection(t *testing.T) {
 		})
 	}
 }
+
+func TestForwardAsResponses_APIKeyClaudeEnablesTopLevelAutoCache(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	body := `{"model":"claude-opus-5-5","input":[{"role":"user","content":"hello"}]}`
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
+	upstream := &anthropicHTTPUpstreamRecorder{resp: &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{},
+		Body:       io.NopCloser(strings.NewReader(namespaceToolAnthropicStream())),
+	}}
+	svc := &GatewayService{cfg: &config.Config{}, httpUpstream: upstream}
+	account := &Account{
+		ID:          103,
+		Platform:    PlatformAnthropic,
+		Type:        AccountTypeAPIKey,
+		Credentials: map[string]any{"api_key": "sk-ant-test"},
+	}
+
+	_, err := svc.ForwardAsResponses(c.Request.Context(), c, account, []byte(body), nil)
+	require.NoError(t, err)
+	require.Equal(t, "ephemeral", gjson.GetBytes(upstream.lastBody, "cache_control.type").String())
+}

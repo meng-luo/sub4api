@@ -633,9 +633,18 @@ func TestOpenAIGatewayService_APIKeyPassthrough_ResponsesKeepaliveFailedRewrites
 
 			writeOpenAIResponsesErrorJSON(c, http.StatusServiceUnavailable, gin.H{
 				"error": gin.H{
-					"type":    "server_error",
-					"code":    upstreamCode,
-					"message": "Selected model is at capacity.",
+					"type":              "server_error",
+					"code":              upstreamCode,
+					"message":           "Selected model is at capacity.",
+					"retry_after":       326,
+					"retry_after_ms":    326000,
+					"resets_at":         1796099999,
+					"resets_in_seconds": 326,
+					"headers": map[string]any{
+						"retry-after":    "326",
+						"retry-after-ms": "326000",
+						"x-request-id":   "req_keep",
+					},
 				},
 			})
 
@@ -644,6 +653,18 @@ func TestOpenAIGatewayService_APIKeyPassthrough_ResponsesKeepaliveFailedRewrites
 			require.Len(t, events, 1)
 			require.Equal(t, "response.failed", events[0][0])
 			require.Equal(t, wantCode, gjson.Get(events[0][1], "response.error.code").String())
+			if upstreamCode == "rate_limit_exceeded" {
+				require.True(t, gjson.Get(events[0][1], "response.error.retry_after").Exists())
+				require.Equal(t, "326", gjson.Get(events[0][1], "response.error.headers.retry-after").String())
+			} else {
+				require.False(t, gjson.Get(events[0][1], "response.error.retry_after").Exists())
+				require.False(t, gjson.Get(events[0][1], "response.error.retry_after_ms").Exists())
+				require.False(t, gjson.Get(events[0][1], "response.error.resets_at").Exists())
+				require.False(t, gjson.Get(events[0][1], "response.error.resets_in_seconds").Exists())
+				require.False(t, gjson.Get(events[0][1], "response.error.headers.retry-after").Exists())
+				require.False(t, gjson.Get(events[0][1], "response.error.headers.retry-after-ms").Exists())
+				require.Equal(t, "req_keep", gjson.Get(events[0][1], "response.error.headers.x-request-id").String())
+			}
 		})
 	}
 }

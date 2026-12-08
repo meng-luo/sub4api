@@ -108,6 +108,10 @@ func (s *GatewayService) forwardAsResponsesWithoutHostedWebSearch(
 	anthropicReq.Stream = true
 	reqStream := true
 
+	// 4. Enable top-level automatic prompt caching for Claude API-key upstreams
+	// (mirrors ForwardAsChatCompletions; OAuth accounts follow the mimicry breakpoint pipeline).
+	applyChatCompletionsAnthropicAutoCache(account, mappedModel, body, anthropicReq)
+
 	logger.L().Debug("gateway forward_as_responses: model mapping applied",
 		zap.Int64("account_id", account.ID),
 		zap.String("original_model", originalModel),

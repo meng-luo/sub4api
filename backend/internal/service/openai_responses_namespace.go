@@ -243,7 +243,7 @@ func isCodexExternalMessageOutputItem(item gjson.Result) bool {
 }
 
 func flattenOpenAIResponsesNamespaces(c *gin.Context, body []byte) ([]byte, error) {
-	if !bytes.Contains(body, openAIResponsesNamespaceFieldBytes) {
+	if !bytes.Contains(body, openAIResponsesNamespaceFieldBytes) && !hasJSONUnicodeEscape(body) {
 		return body, nil
 	}
 	var requestBody map[string]any

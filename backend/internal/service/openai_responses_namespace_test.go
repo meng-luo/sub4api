@@ -413,3 +413,18 @@ func TestStripOpenAIResponsesInputNamespacesKeepsCodexExternalMessages(t *testin
 		})
 	}
 }
+
+func TestFlattenAndStripOpenAIResponsesNamespaces_HandlesUnicodeEscapedNamespaceKey(t *testing.T) {
+	escapedInput := []byte(`{"input":[{"type":"message","role":"user","nam\u0065space":"mcp__ns","content":"hi"}]}`)
+	stripped, err := stripOpenAIResponsesInputNamespacesWithOptions(escapedInput, openAIResponsesInputNamespaceStripOptions{})
+	require.NoError(t, err)
+	require.False(t, gjson.GetBytes(stripped, "input.0.namespace").Exists())
+	require.NotContains(t, string(stripped), `nam\u0065space`)
+
+	escapedFlatten := []byte(`{"tools":[{"type":"nam\u0065space","name":"codex_app","tools":[{"type":"function","name":"read_thread","parameters":{"type":"object"}}]}],"input":[{"type":"function_call","call_id":"call_1","nam\u0065space":"codex_app","name":"read_thread","arguments":"{}"}]}`)
+	flattened, err := flattenOpenAIResponsesNamespaces(nil, escapedFlatten)
+	require.NoError(t, err)
+	require.Equal(t, "codex_app__read_thread", gjson.GetBytes(flattened, "tools.0.name").String())
+	require.Equal(t, "codex_app__read_thread", gjson.GetBytes(flattened, "input.0.name").String())
+	require.False(t, gjson.GetBytes(flattened, "input.0.namespace").Exists())
+}

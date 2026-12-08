@@ -5,12 +5,14 @@ package service
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/MACOS-DO/sub4api/internal/config"
 	"github.com/MACOS-DO/sub4api/internal/pkg/tlsfingerprint"
 	"github.com/gin-gonic/gin"
 	"github.com/klauspost/compress/zstd"
@@ -209,4 +211,42 @@ func TestDoOpenAIUpstreamKeepsCodexBodyWhenAccountSwitchOff(t *testing.T) {
 
 	require.Empty(t, upstream.header.Get("Content-Encoding"))
 	require.Equal(t, body, upstream.body)
+}
+
+func TestDoOpenAIUpstreamRespectsGlobalCompressionOffAndFallsBackOnError(t *testing.T) {
+	account := codexCompressionEnabledAccount()
+	body := codexCompressionTestBody()
+
+	t.Run("global off overrides account switch", func(t *testing.T) {
+		upstream := &codexCompressionCaptureUpstream{}
+		svc := &OpenAIGatewayService{
+			cfg: &config.Config{
+				Gateway: config.GatewayConfig{
+					Codex: config.GatewayCodexConfig{
+						RequestCompression: config.CodexRequestCompressionOff,
+					},
+				},
+			},
+			httpUpstream: upstream,
+		}
+		resp, err := svc.doOpenAIUpstream(newCodexUpstreamTestRequest(t, chatgptCodexURL, body), "", account)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		require.Empty(t, upstream.header.Get("Content-Encoding"))
+		require.Equal(t, body, upstream.body)
+	})
+
+	t.Run("compression error falls back to plaintext instead of failing request", func(t *testing.T) {
+		upstream := &codexCompressionCaptureUpstream{}
+		svc := &OpenAIGatewayService{httpUpstream: upstream}
+		req := newCodexUpstreamTestRequest(t, chatgptCodexURL, body)
+		req.GetBody = func() (io.ReadCloser, error) {
+			return nil, errors.New("simulated replay read failure")
+		}
+		resp, err := svc.doOpenAIUpstream(req, "", account)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		require.Empty(t, upstream.header.Get("Content-Encoding"))
+		require.Equal(t, body, upstream.body)
+	})
 }

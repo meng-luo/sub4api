@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -152,4 +153,22 @@ func TestCodexTurnMetadataNestedObjectUsesDeclarationOrder(t *testing.T) {
 	require.Equal(t,
 		`{"workspaces":{"/repo":{"associated_remote_urls":{"origin":"https://x"},"latest_git_commit_hash":"abc123","has_changes":true}}}`,
 		string(raw))
+}
+
+func TestCodexTurnMetadataKeyOrderIncludesCodeModeToolNames(t *testing.T) {
+	raw, err := marshalCodexTurnMetadata(map[string]any{
+		"tool_namespaces_info": map[string]any{},
+		"code_mode_tool_names": []string{"exec", "apply_patch"},
+		"workspaces":           map[string]any{},
+		"z_custom_extra":       "tail",
+	})
+	require.NoError(t, err)
+	s := string(raw)
+	wsIdx := strings.Index(s, `"workspaces"`)
+	cmIdx := strings.Index(s, `"code_mode_tool_names"`)
+	nsIdx := strings.Index(s, `"tool_namespaces_info"`)
+	exIdx := strings.Index(s, `"z_custom_extra"`)
+	require.Greater(t, cmIdx, wsIdx, "code_mode_tool_names must follow workspaces")
+	require.Greater(t, nsIdx, cmIdx, "code_mode_tool_names must precede tool_namespaces_info")
+	require.Greater(t, exIdx, nsIdx, "unknown extra keys must stay at tail")
 }

@@ -194,13 +194,78 @@ func writeOpenAIResponsesSSEFailure(c *gin.Context, statusCode int, errorBody gi
 	// 容量降载码（server_is_overloaded / slow_down）不得原样写进 response.failed：
 	// Codex 把它们判为致命错误并直接终止会话，所有 response.failed 出口统一改写为
 	// 可重试的 openAICapacityShedRetryableClientCode；ops 侧保留原始错误码。
-	normalizedBody["code"] = normalizeOpenAISSEFailureCode(rawCode)
+	// 同时剥离可能附带的 retry-after / resets_* 延时字段，避免客户端卡在数分钟重连倒计时。
+	normalizedCode := normalizeOpenAISSEFailureCode(rawCode)
+	normalizedBody["code"] = normalizedCode
+	if isOpenAICapacityShedRawCode(rawCode) {
+		stripOpenAICapacityShedRetryDelaysFromMap(normalizedBody)
+	}
 	message, _ := normalizedBody["message"].(string)
 	if message == "" {
 		message = "Upstream request failed with HTTP " + strconv.Itoa(statusCode)
 		normalizedBody["message"] = message
 	}
 	writeOpenAIResponsesSSEFailureEvent(c, statusCode, opsErrType, normalizedBody)
+}
+
+func isOpenAICapacityShedRawCode(code string) bool {
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "server_is_overloaded", "slow_down":
+		return true
+	default:
+		return false
+	}
+}
+
+func stripOpenAICapacityShedRetryDelaysFromMap(errorBody gin.H) {
+	if errorBody == nil {
+		return
+	}
+	for _, field := range openAICapacityShedRetryDelayFieldNames {
+		delete(errorBody, field)
+	}
+	rawHeaders, ok := errorBody["headers"]
+	if !ok || rawHeaders == nil {
+		return
+	}
+	switch h := rawHeaders.(type) {
+	case map[string]any:
+		cleaned := make(map[string]any, len(h))
+		for k, v := range h {
+			if !isOpenAICapacityShedRetryAfterHeaderKey(k) {
+				cleaned[k] = v
+			}
+		}
+		if len(cleaned) == 0 {
+			delete(errorBody, "headers")
+		} else {
+			errorBody["headers"] = cleaned
+		}
+	case gin.H:
+		cleaned := make(gin.H, len(h))
+		for k, v := range h {
+			if !isOpenAICapacityShedRetryAfterHeaderKey(k) {
+				cleaned[k] = v
+			}
+		}
+		if len(cleaned) == 0 {
+			delete(errorBody, "headers")
+		} else {
+			errorBody["headers"] = cleaned
+		}
+	case map[string]string:
+		cleaned := make(map[string]string, len(h))
+		for k, v := range h {
+			if !isOpenAICapacityShedRetryAfterHeaderKey(k) {
+				cleaned[k] = v
+			}
+		}
+		if len(cleaned) == 0 {
+			delete(errorBody, "headers")
+		} else {
+			errorBody["headers"] = cleaned
+		}
+	}
 }
 
 func writeOpenAIResponsesSSEFailureEvent(c *gin.Context, statusCode int, opsErrType string, errorBody gin.H) {

@@ -332,7 +332,7 @@ func TestBuildUpstreamRequestOAuthMimic_MidConversationOutputConfig(t *testing.T
 			c, _ := gin.CreateTestContext(rec)
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 			if tc.policyFilterDrops {
-				c.Set(betaPolicyFilterSetKey, map[string]struct{}{claude.BetaMidConversationOutputConfig: {}})
+				c.Set(betaPolicyFilterSetKey, map[string]struct{}{claude.BetaPerTurnControl: {}})
 			}
 
 			account := &Account{ID: 701, Platform: PlatformAnthropic, Type: AccountTypeOAuth,
@@ -354,7 +354,7 @@ func TestBuildUpstreamRequestOAuthMimic_MidConversationOutputConfig(t *testing.T
 			outBody := readUpstreamBodyForTest(t, req)
 			outBeta := getHeaderRaw(req.Header, "anthropic-beta")
 			require.Equalf(t, tc.wantHeaderHasBeta,
-				anthropicBetaTokensContains(outBeta, claude.BetaMidConversationOutputConfig),
+				anthropicBetaTokensContains(outBeta, claude.BetaPerTurnControl),
 				"outgoing anthropic-beta 必须与 filter 结果一致（outgoing beta=%q）", outBeta)
 
 			msgs := gjson.GetBytes(outBody, "messages").Array()

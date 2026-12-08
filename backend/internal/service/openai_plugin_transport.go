@@ -1,8 +1,11 @@
 package service
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
+
+	"github.com/MACOS-DO/sub4api/internal/config"
 )
 
 func (s *OpenAIGatewayService) SetPluginManager(manager *PluginManager) {
@@ -69,8 +72,17 @@ func (s *OpenAIGatewayService) doOpenAIUpstreamOnce(request *http.Request, proxy
 	}
 	// Compress only what goes over the wire, after every step that reads or
 	// rewrites the body (including plugins) has run.
-	if err := applyCodexRequestCompression(request, account); err != nil {
-		return nil, err
+	// Respect global gateway.codex.request_compression=off and fall back to
+	// plaintext on encoding errors so compression never breaks requests.
+	compressionExplicitlyOff := s.cfg != nil &&
+		strings.EqualFold(strings.TrimSpace(s.cfg.Gateway.Codex.RequestCompression), config.CodexRequestCompressionOff)
+	if !compressionExplicitlyOff {
+		if err := applyCodexRequestCompression(request, account); err != nil {
+			slog.Warn("codex_account_request_compression_fallback_plaintext",
+				"account_id", account.ID,
+				"error", err,
+			)
+		}
 	}
 	response, err := s.httpUpstream.Do(request, proxyURL, account.ID, account.Concurrency)
 	s.observeCodexTicketHTTPResponse(snapshot, response)
