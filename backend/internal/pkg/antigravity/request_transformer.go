@@ -868,7 +868,7 @@ func maxOutputTokensLimit(model string) int {
 	if strings.HasPrefix(lower, "claude-") {
 		return maxOutputTokensClaude
 	}
-	if strings.Contains(lower, "gemini-4-neon") {
+	if strings.Contains(lower, "gemini-4-neon") || strings.Contains(lower, "gemini-4-hydrogen") {
 		return maxOutputTokensNeon
 	}
 	return maxOutputTokensUpperBound
@@ -963,6 +963,8 @@ func neonThinkingConfig(req *ClaudeRequest) *GeminiThinkingConfig {
 		// 从模型后缀推导默认 thinkingLevel
 		lower := strings.ToLower(strings.TrimSpace(req.Model))
 		switch {
+		case strings.HasSuffix(lower, "-xhigh"):
+			cfg.ThinkingLevel = "EXTRA_HIGH"
 		case strings.HasSuffix(lower, "-low"):
 			cfg.ThinkingLevel = "LOW"
 		case strings.HasSuffix(lower, "-medium"):
@@ -995,7 +997,8 @@ func buildGenerationConfig(req *ClaudeRequest) *GeminiGenerationConfig {
 	// supplied by the account catalog, already select the level upstream.
 	normalizedModel := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(req.Model)), "models/")
 	isCarbon := normalizedModel == "gemini-4-carbon" || normalizedModel == "gemini-4-carbon-low" || normalizedModel == "gemini-4-carbon-medium" || normalizedModel == "gemini-4-carbon-high"
-	isNeon := normalizedModel == "gemini-4-neon" || strings.HasPrefix(normalizedModel, "gemini-4-neon-")
+	isNeon := normalizedModel == "gemini-4-neon" || strings.HasPrefix(normalizedModel, "gemini-4-neon-") ||
+		normalizedModel == "gemini-4-hydrogen" || strings.HasPrefix(normalizedModel, "gemini-4-hydrogen-")
 	if isCarbon {
 		config.ThinkingConfig = carbonThinkingConfig(req, normalizedModel == "gemini-4-carbon")
 	} else if isNeon {

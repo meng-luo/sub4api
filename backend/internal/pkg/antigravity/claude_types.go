@@ -295,7 +295,8 @@ func IsGeminiReasoningModel(modelID string) bool {
 	lowerID := strings.ToLower(modelID)
 	if strings.Contains(lowerID, "gemini-pro-agent") ||
 		strings.Contains(lowerID, "gemini-4-argon") ||
-		strings.Contains(lowerID, "gemini-4-neon") {
+		strings.Contains(lowerID, "gemini-4-neon") ||
+		strings.Contains(lowerID, "gemini-4-hydrogen") {
 		return true
 	}
 	for _, m := range geminiModels {

@@ -1553,6 +1553,18 @@
             </p>
           </div>
 
+          <div class="mb-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              data-testid="antigravity-clear-all-models"
+              @click="clearAntigravityModelMappings"
+              :disabled="antigravityModelMappings.length === 0"
+              class="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-900/30"
+            >
+              {{ t('admin.accounts.clearAllModels') }}
+            </button>
+          </div>
+
           <div v-if="antigravityModelMappings.length > 0" class="mb-3 space-y-2">
             <div
               v-for="(mapping, index) in antigravityModelMappings"
@@ -5657,6 +5669,10 @@ const addAntigravityModelMapping = () => {
 
 const removeAntigravityModelMapping = (index: number) => {
   antigravityModelMappings.value.splice(index, 1)
+}
+
+const clearAntigravityModelMappings = () => {
+  antigravityModelMappings.value = []
 }
 
 const addAntigravityPresetMapping = (from: string, to: string) => {

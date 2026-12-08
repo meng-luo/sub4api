@@ -216,3 +216,55 @@ func TestGetMappedModelResolvesBareGeminiModelForAllEntrypoints(t *testing.T) {
 		require.Empty(t, svc.getMappedModel(account, "gemini-9.9-flash"))
 	})
 }
+
+func TestResolveGemini4ThinkingVariants(t *testing.T) {
+	svc := &AntigravityGatewayService{}
+
+	// 默认目录（未配置自定义 model_mapping 的标准账号）
+	defaultAccount := &Account{ID: 1, Name: "default", Platform: PlatformAntigravity}
+
+	t.Run("gemini-4-neon dispatches low/medium/high/xhigh from native body and claude effort", func(t *testing.T) {
+		require.Equal(t, "gemini-4-neon-low", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-neon", geminiThinkingLevelFromBody([]byte(`{"generationConfig":{"thinkingConfig":{"thinkingLevel":"LOW"}}}`))))
+		require.Equal(t, "gemini-4-neon-medium", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-neon", geminiThinkingLevelFromBody([]byte(`{"generationConfig":{"thinkingConfig":{"thinkingLevel":"MEDIUM"}}}`))))
+		require.Equal(t, "gemini-4-neon-high", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-neon", geminiThinkingLevelFromBody([]byte(`{"generationConfig":{"thinkingConfig":{"thinkingLevel":"HIGH"}}}`))))
+		require.Equal(t, "gemini-4-neon-xhigh", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-neon", geminiThinkingLevelFromBody([]byte(`{"generationConfig":{"thinkingConfig":{"thinkingLevel":"EXTRA_HIGH"}}}`))))
+		require.Equal(t, "gemini-4-neon-xhigh", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-neon", geminiThinkingLevelFromClaudeBody([]byte(`{"output_config":{"effort":"xhigh"}}`), nil)))
+		require.Equal(t, "gemini-4-neon-xhigh", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-neon", geminiThinkingLevelFromClaudeBody([]byte(`{"output_config":{"effort":"max"}}`), nil)))
+		require.Equal(t, "gemini-4-neon-low", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-neon", geminiThinkingLevelFromClaudeBody([]byte(`{"output_config":{"effort":"low"}}`), nil)))
+		// 已带 -xhigh 后缀的模型透传不变
+		require.Equal(t, "gemini-4-neon-xhigh", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-neon-xhigh", "low"))
+	})
+
+	t.Run("gemini-4-argon dispatches low/medium/high despite default high alias, xhigh degrades to high", func(t *testing.T) {
+		require.Equal(t, "gemini-4-argon-low", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-argon", "low"))
+		require.Equal(t, "gemini-4-argon-medium", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-argon", "medium"))
+		require.Equal(t, "gemini-4-argon-high", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-argon", "high"))
+		require.Equal(t, "gemini-4-argon-high", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-argon", "xhigh"))
+	})
+
+	t.Run("gemini-4-hydrogen dispatches medium/high/xhigh", func(t *testing.T) {
+		require.Equal(t, "gemini-4-hydrogen-medium", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-hydrogen", "medium"))
+		require.Equal(t, "gemini-4-hydrogen-high", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-hydrogen", "high"))
+		require.Equal(t, "gemini-4-hydrogen-xhigh", svc.getMappedModelForThinkingLevel(defaultAccount, "gemini-4-hydrogen", "xhigh"))
+	})
+
+	t.Run("gemini-4-carbon dispatches variants when present in synced catalog", func(t *testing.T) {
+		carbonSynced := newAntigravityAccountWithMapping(map[string]string{
+			"gemini-4-carbon-low":    "gemini-4-carbon-low",
+			"gemini-4-carbon-medium": "gemini-4-carbon-medium",
+			"gemini-4-carbon-high":   "gemini-4-carbon-high",
+		})
+		require.Equal(t, "gemini-4-carbon-low", svc.getMappedModelForThinkingLevel(carbonSynced, "gemini-4-carbon", "low"))
+		require.Equal(t, "gemini-4-carbon-medium", svc.getMappedModelForThinkingLevel(carbonSynced, "gemini-4-carbon", "medium"))
+		require.Equal(t, "gemini-4-carbon-high", svc.getMappedModelForThinkingLevel(carbonSynced, "gemini-4-carbon", "high"))
+	})
+
+	t.Run("explicit admin bare alias still overrides auto-dispatch", func(t *testing.T) {
+		pinned := newAntigravityAccountWithMapping(map[string]string{
+			"gemini-4-argon":      "gemini-4-argon-high",
+			"gemini-4-argon-low":  "gemini-4-argon-low",
+			"gemini-4-argon-high": "gemini-4-argon-high",
+		})
+		require.Equal(t, "gemini-4-argon-high", svc.getMappedModelForThinkingLevel(pinned, "gemini-4-argon", "low"))
+	})
+}

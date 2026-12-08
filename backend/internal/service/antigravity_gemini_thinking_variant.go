@@ -21,7 +21,7 @@ import (
 // 选中的后缀在映射表里不存在时按 high → medium → low → tiered 的顺序降级到存在的变体。
 // 显式映射（裸名本身在 model_mapping 里）始终优先，行为与现在完全一致。
 
-var geminiThinkingVariantSuffixes = []string{"-low", "-medium", "-high", "-tiered"}
+var geminiThinkingVariantSuffixes = []string{"-low", "-medium", "-high", "-xhigh", "-tiered", "-tiered-high", "-tiered-xhigh"}
 
 const (
 	geminiThinkingBudgetLowMax    = 1024
@@ -47,7 +47,7 @@ func hasGeminiThinkingVariantSuffix(model string) bool {
 	return false
 }
 
-// geminiThinkingLevelFromBody 从 Gemini 原生请求体推导期望的思考档位（low/medium/high）。
+// geminiThinkingLevelFromBody 从 Gemini 原生请求体推导期望的思考档位（low/medium/high/xhigh）。
 // 解析失败或未携带 thinkingConfig 时返回 "high"。
 func geminiThinkingLevelFromBody(body []byte) string {
 	if len(body) == 0 {
@@ -59,12 +59,14 @@ func geminiThinkingLevelFromBody(body []byte) string {
 	}
 	tc := probe.GenerationConfig.ThinkingConfig
 	switch strings.ToLower(strings.TrimSpace(tc.ThinkingLevel)) {
-	case "low":
+	case "none", "minimal", "low":
 		return "low"
 	case "medium":
 		return "medium"
 	case "high":
 		return "high"
+	case "xhigh", "extra_high", "max":
+		return "xhigh"
 	}
 	if tc.ThinkingBudget == nil {
 		return "high"
@@ -86,9 +88,37 @@ func geminiThinkingLevelFromBody(body []byte) string {
 }
 
 // geminiThinkingLevelFromClaudeBody 结合兼容层转换后的 output_config.effort 与 thinking 配置推导档位。
-// OpenAI Responses / Chat Completions 在 effort=low/minimal/none 时可能只写 output_config.effort 而不写 thinking，
-// 优先读取显式 effort 可避免裸 Gemini 模型被默认归入 high 变体。
+// OpenAI Responses / Chat Completions / Claude Messages 在 effort=low/minimal/none/xhigh/max 时
+// 可能只写 output_config.effort 而不写 thinking，优先读取显式 effort 可让裸 Gemini 3/4 模型精确命中变体。
 func geminiThinkingLevelFromClaudeBody(claudeBody []byte, thinking *antigravity.ThinkingConfig) string {
+	if thinking != nil && strings.EqualFold(strings.TrimSpace(thinking.Type), "disabled") {
+		return "low"
+	}
+	var effortProbe struct {
+		Thinking *struct {
+			Type string `json:"type"`
+		} `json:"thinking"`
+		OutputConfig *struct {
+			Effort string `json:"effort"`
+		} `json:"output_config"`
+	}
+	if len(claudeBody) > 0 && json.Unmarshal(claudeBody, &effortProbe) == nil {
+		if effortProbe.Thinking != nil && strings.EqualFold(strings.TrimSpace(effortProbe.Thinking.Type), "disabled") {
+			return "low"
+		}
+		if effortProbe.OutputConfig != nil {
+			switch strings.ToLower(strings.TrimSpace(effortProbe.OutputConfig.Effort)) {
+			case "none", "minimal", "low":
+				return "low"
+			case "medium":
+				return "medium"
+			case "high":
+				return "high"
+			case "xhigh", "extra_high", "max":
+				return "xhigh"
+			}
+		}
+	}
 	switch parseClaudeThinkingIntent(claudeBody).tier {
 	case "minimal", "low":
 		return "low"
@@ -153,16 +183,29 @@ func resolveGeminiThinkingVariantForLevel(account *Account, requestedModel strin
 	// 避免把上游不存在的裸名直接发出导致 404；而对已在映射表中的真实裸模型（如 gemini-2.5-flash），
 	// 仅查找精确变体键以避免被通配符误匹配。
 	mapped, modelMatched := resolveRequestedModelInMapping(mapping, model)
-	if modelMatched && strings.TrimSpace(mapped) != model {
+	if modelMatched && strings.TrimSpace(mapped) != model && !isAntigravityDefaultHighAlias(account, model, mapped) {
 		return "", false
 	}
 
 	if preferred == "" {
 		preferred = "high"
 	}
+	fallbackLevels := []string{"high", "xhigh", "medium", "low", "tiered", "tiered-high", "tiered-xhigh"}
 	order := []string{preferred}
-	for _, level := range []string{"high", "medium", "low", "tiered"} {
-		if level != preferred {
+	if preferred == "xhigh" {
+		order = append(order, "tiered-xhigh")
+	} else if preferred == "high" {
+		order = append(order, "tiered-high")
+	}
+	for _, level := range fallbackLevels {
+		exists := false
+		for _, seen := range order {
+			if seen == level {
+				exists = true
+				break
+			}
+		}
+		if !exists {
 			order = append(order, level)
 		}
 	}
@@ -182,4 +225,24 @@ func resolveGeminiThinkingVariantForLevel(account *Account, requestedModel strin
 		}
 	}
 	return "", false
+}
+
+// isAntigravityDefaultHighAlias 判断 model → model-high 是否只是默认映射表中的兜底别名
+// （例如 DefaultAntigravityModelMapping["gemini-4-argon"] = "gemini-4-argon-high"），
+// 而非管理员在账号 credentials.model_mapping 中显式固定的别名；
+// 默认兜底别名不应阻断按请求思考等级自动分流到 -low/-medium/-high/-xhigh。
+func isAntigravityDefaultHighAlias(account *Account, model, mapped string) bool {
+	if strings.TrimSpace(mapped) != model+"-high" {
+		return false
+	}
+	if account != nil && account.Credentials != nil {
+		if rawMapping, ok := account.Credentials["model_mapping"].(map[string]any); ok {
+			if rawVal, exists := rawMapping[model]; exists {
+				if s, ok := rawVal.(string); ok && strings.TrimSpace(s) != "" && strings.TrimSpace(s) != model {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }

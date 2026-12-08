@@ -1652,11 +1652,21 @@
           <div class="mb-3 flex flex-wrap gap-2">
             <button
               type="button"
+              data-testid="antigravity-sync-upstream-models"
               @click="syncAntigravityUpstreamModels"
               :disabled="isSyncingAntigravityUpstream || !account?.id"
               class="rounded-lg border border-emerald-200 px-3 py-1.5 text-sm text-emerald-600 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-emerald-800 dark:text-emerald-400 dark:hover:bg-emerald-900/30"
             >
               {{ isSyncingAntigravityUpstream ? t('admin.accounts.syncUpstreamModelsLoading') : t('admin.accounts.syncUpstreamModels') }}
+            </button>
+            <button
+              type="button"
+              data-testid="antigravity-clear-all-models"
+              @click="clearAntigravityModelMappings"
+              :disabled="antigravityModelMappings.length === 0"
+              class="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-900/30"
+            >
+              {{ t('admin.accounts.clearAllModels') }}
             </button>
           </div>
 
@@ -5391,6 +5401,10 @@ const removeOpenAICompactModelMapping = (index: number) => {
 
 const removeAntigravityModelMapping = (index: number) => {
   antigravityModelMappings.value.splice(index, 1)
+}
+
+const clearAntigravityModelMappings = () => {
+  antigravityModelMappings.value = []
 }
 
 const addAntigravityPresetMapping = (from: string, to: string) => {

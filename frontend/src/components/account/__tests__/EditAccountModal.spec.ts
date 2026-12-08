@@ -2569,3 +2569,42 @@ describe('EditAccountModal ollama_cloud regressions', () => {
     wrapper.unmount()
   })
 })
+
+describe('EditAccountModal Antigravity model mapping actions', () => {
+  it('clears all antigravity model mappings via the button next to sync upstream models', async () => {
+    const account = {
+      ...buildAntigravityAccount('aicode-consumers'),
+      credentials: {
+        access_token: 'ya29.test',
+        project_id: 'aicode-consumers',
+        model_mapping: {
+          'gemini-4-neon-high': 'gemini-4-neon-high',
+          'claude-opus-5-5-high': 'claude-opus-5-5-high'
+        }
+      }
+    } as any
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+
+    const syncBtn = wrapper.get('[data-testid="antigravity-sync-upstream-models"]')
+    const clearBtn = wrapper.get('[data-testid="antigravity-clear-all-models"]')
+    expect(syncBtn.exists()).toBe(true)
+    expect(clearBtn.text()).toContain('admin.accounts.clearAllModels')
+    expect((clearBtn.element as HTMLButtonElement).disabled).toBe(false)
+
+    await clearBtn.trigger('click')
+    await flushPromises()
+
+    expect((clearBtn.element as HTMLButtonElement).disabled).toBe(true)
+
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const submitted = updateAccountMock.mock.calls[0]?.[1]?.credentials as Record<string, unknown>
+    expect(submitted.model_mapping).toBeUndefined()
+    wrapper.unmount()
+  })
+})

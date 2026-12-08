@@ -902,9 +902,16 @@ var antigravityDefaultPassthroughModels = []string{
 	"gemini-3.8-flash-medium",
 	"gemini-3.8-flash-tiered",
 	"gemini-4-neon",
+	"gemini-4-neon-xhigh",
 	"gemini-4-neon-high",
 	"gemini-4-neon-low",
 	"gemini-4-neon-medium",
+	"gemini-4-hydrogen",
+	"gemini-4-hydrogen-xhigh",
+	"gemini-4-hydrogen-high",
+	"gemini-4-hydrogen-medium",
+	"gemini-4-hydrogen-tiered-high",
+	"gemini-4-hydrogen-tiered-xhigh",
 }
 
 // isAntigravityInjectedDefaultPassthrough 判断 GetModelMapping 中的 key→target 是否仅由
