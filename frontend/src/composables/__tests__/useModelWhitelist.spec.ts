@@ -300,6 +300,29 @@ describe('useModelWhitelist', () => {
     ]))
   })
 
+  it('antigravity 模型列表包含 agy 1.5.30 新增模型与预设映射', () => {
+    const agModels = getModelsByPlatform('antigravity')
+    for (const model of [
+      'claude-opus-5-5-max',
+      'claude-sonnet-5-5-max',
+      'gemini-3.1-flash-lite',
+      'gemini-4-neon',
+      'gemini-4-neon-xhigh',
+      'gemini-4-hydrogen',
+      'gemini-4-hydrogen-low',
+      'gemini-4-hydrogen-xhigh'
+    ]) {
+      expect(agModels).toContain(model)
+    }
+    expect(getPresetMappingsByPlatform('antigravity')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ from: 'claude-opus-5-5-max', to: 'claude-opus-5-5-max' }),
+      expect.objectContaining({ from: 'claude-sonnet-5-5-max', to: 'claude-sonnet-5-5-max' }),
+      expect.objectContaining({ from: 'gemini-3.1-flash-lite', to: 'gemini-3.1-flash-lite' }),
+      expect.objectContaining({ from: 'gemini-4-hydrogen', to: 'gemini-4-hydrogen' }),
+      expect.objectContaining({ from: 'gemini-4-neon', to: 'gemini-4-neon' })
+    ]))
+  })
+
   it('whitelist 模式会忽略通配符条目', () => {
     const mapping = buildModelMappingObject('whitelist', ['claude-*', 'gemini-3.1-flash-image'], [])
     expect(mapping).toEqual({
