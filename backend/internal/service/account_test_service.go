@@ -313,7 +313,9 @@ func generateSessionString() (string, error) {
 	hex64 := hex.EncodeToString(b)
 	sessionUUID := uuid.New().String()
 	uaVersion := ExtractCLIVersion(claude.DefaultHeaders()["User-Agent"])
-	return FormatMetadataUserID(hex64, "", sessionUUID, uaVersion), nil
+	return formatMetadataUserID(hex64, "", sessionUUID, map[string]json.RawMessage{
+		"cc_entrypoint": json.RawMessage(`"cli"`),
+	}, uaVersion), nil
 }
 
 // createTestPayload creates a Claude Code style test request payload

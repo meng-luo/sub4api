@@ -145,17 +145,17 @@ type AdminControlsPayload struct {
 // AdminControlsResponse 解析 L1 FetchAdminControlsResponse 中影响风控与审计的关键策略字段。
 // 兼容 agy 1.5.30 的 v1internal 嵌套 adminControls + 顶层扁平字段，以及旧版/BAIC 顶层结构。
 type AdminControlsResponse struct {
-	// v1internal 顶层标准字段（agy 1.5.26 / 1.5.30）
-	AdminControlsApplicable bool   `json:"adminControlsApplicable,omitempty"`
-	DisableTelemetry        bool   `json:"disableTelemetry,omitempty"`
-	DisableFeedback         bool   `json:"disableFeedback,omitempty"`
-	SecureModeEnabled       bool   `json:"secureModeEnabled,omitempty"`
-	StrictModeDisabled      bool   `json:"strictModeDisabled,omitempty"`
-	AgentSetting            string `json:"agentSetting,omitempty"`
-	BrowserSetting          string `json:"browserSetting,omitempty"`
-	CLIFeatureSetting       string `json:"cliFeatureSetting,omitempty"`
-	MCPSetting              string `json:"mcpSetting,omitempty"`
-	TurboModeSetting        string `json:"turboModeSetting,omitempty"`
+	// v1internal 顶层标准字段（agy 1.5.26 / 1.5.30，onboarding.proto）
+	AdminControlsApplicable bool            `json:"adminControlsApplicable,omitempty"`
+	DisableTelemetry        bool            `json:"disableTelemetry,omitempty"`
+	DisableFeedback         bool            `json:"disableFeedback,omitempty"`
+	SecureModeEnabled       bool            `json:"secureModeEnabled,omitempty"`
+	StrictModeDisabled      bool            `json:"strictModeDisabled,omitempty"`
+	AgentSetting            json.RawMessage `json:"agentSetting,omitempty"`
+	BrowserSetting          json.RawMessage `json:"browserSetting,omitempty"`
+	CLIFeatureSetting       json.RawMessage `json:"cliFeatureSetting,omitempty"`
+	MCPSetting              json.RawMessage `json:"mcpSetting,omitempty"`
+	TurboModeSetting        json.RawMessage `json:"turboModeSetting,omitempty"`
 
 	// agy 1.5.30 v1internal 新增嵌套结构
 	AdminControls *AdminControlsPayload `json:"adminControls,omitempty"`
@@ -249,8 +249,8 @@ type AdminLoggingControls struct {
 }
 
 type AdminMCPControls struct {
-	MCPEnabled   bool     `json:"mcpEnabled,omitempty"`
-	MCPAllowlist []string `json:"mcpAllowlist,omitempty"`
+	MCPEnabled   bool            `json:"mcpEnabled,omitempty"`
+	MCPAllowlist json.RawMessage `json:"mcpAllowlist,omitempty"`
 }
 
 type AdminPluginControls struct {
@@ -306,9 +306,10 @@ func (c *Client) FetchAdminControls(ctx context.Context, baseURL, accessToken, p
 }
 
 // CodeAssistMetric 对齐 google.internal.cloud.code.v1internal.CodeAssistMetric。
+// metrics.proto 显式声明 metric_metadata 的 proto3 json_name 为 "md"。
 type CodeAssistMetric struct {
 	Timestamp      string            `json:"timestamp,omitempty"`
-	MetricMetadata map[string]string `json:"metricMetadata,omitempty"`
+	MetricMetadata map[string]string `json:"md,omitempty"`
 }
 
 // RecordClientEventRequest 对齐 google.internal.cloud.code.v1internal.RecordClientEventRequest

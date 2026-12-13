@@ -36,8 +36,10 @@ func TestControlPlane_RPCsAndMinimalHeaders(t *testing.T) {
 		case "/v1internal:listExperiments":
 			_, _ = io.WriteString(w, `{"experimentIds":[1001,2002]}`)
 		case "/v1internal:fetchAdminControls":
-			_, _ = io.WriteString(w, `{"adminControlsApplicable":true,"disableTelemetry":true,"secureModeEnabled":true,"adminControls":{"agentControls":{"sandboxModeEnabled":true},"pluginControls":{"pluginsDisabled":true}}}`)
+			_, _ = io.WriteString(w, `{"adminControlsApplicable":true,"disableTelemetry":true,"secureModeEnabled":true,"agentSetting":{"agyAllowedModels":["gemini-4-carbon-medium"]},"mcpSetting":{"mcpEnabled":true},"turboModeSetting":{"terminalAutoExecutionEnabled":false},"browserSetting":{"browserEnabled":true},"cliFeatureSetting":{"unmanagedCapabilitiesEnabled":false},"adminControls":{"agentControls":{"sandboxModeEnabled":true},"mcpControls":{"mcpEnabled":true,"mcpAllowlist":{"servers":["internal"]}},"pluginControls":{"pluginsDisabled":true}}}`)
 		case "/v1internal:recordClientEvent":
+			require.Contains(t, string(raw), `"md":`, "CodeAssistMetric.metric_metadata must serialize with proto3 json_name \"md\"")
+			require.NotContains(t, string(raw), `"metricMetadata":`)
 			require.NoError(t, json.Unmarshal(raw, &seenEvent))
 			_, _ = io.WriteString(w, `{}`)
 		default:
@@ -69,6 +71,9 @@ func TestControlPlane_RPCsAndMinimalHeaders(t *testing.T) {
 	require.True(t, adminResp.SecureModeEnabled)
 	require.NotNil(t, adminResp.EffectiveAgentControls())
 	require.True(t, adminResp.EffectiveAgentControls().SandboxModeEnabled)
+	require.NotNil(t, adminResp.EffectiveMCPControls())
+	require.NotEmpty(t, adminResp.EffectiveMCPControls().MCPAllowlist)
+	require.NotEmpty(t, adminResp.AgentSetting)
 	require.NotNil(t, adminResp.EffectivePluginControls())
 	require.True(t, adminResp.EffectivePluginControls().PluginsDisabled)
 	require.NotEmpty(t, adminRaw)

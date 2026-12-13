@@ -77,6 +77,20 @@ func normalizeEffortModelID(model string) string {
 		id = strings.TrimPrefix(id, prefix)
 	}
 	id = strings.TrimPrefix(id, "anthropic.")
+	// Strip Bedrock inference profile version suffix (e.g. -v1:0, -v2:0, -v1).
+	if idx := strings.LastIndex(id, "-v"); idx > 0 {
+		rest := id[idx+2:]
+		isBedrockVer := len(rest) > 0
+		for _, r := range rest {
+			if !unicode.IsDigit(r) && r != ':' {
+				isBedrockVer = false
+				break
+			}
+		}
+		if isBedrockVer {
+			id = id[:idx]
+		}
+	}
 	id = strings.TrimSuffix(id, "-thinking")
 	// OpenRouter uses dotted minor versions for some models. Normalize them
 	// before effort, thinking, and billing family lookups.
@@ -94,7 +108,7 @@ func normalizeEffortModelID(model string) string {
 	}
 	if len(id) >= 9 {
 		suffix := id[len(id)-9:]
-		if suffix[0] == '-' {
+		if suffix[0] == '-' || suffix[0] == '@' {
 			digits := true
 			for _, r := range suffix[1:] {
 				if !unicode.IsDigit(r) {

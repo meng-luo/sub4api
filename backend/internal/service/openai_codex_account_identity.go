@@ -195,6 +195,7 @@ var codexAccountIdentityFields = []struct {
 	{name: "turn_id", kind: "turn"},
 	{name: "turn-id", kind: "turn"},
 	{name: "root_turn_id", kind: "turn"},
+	{name: "x-codex-root-turn-id", kind: "turn"},
 	{name: "parent_turn_id", kind: "turn"},
 	// context_window_id 是与 thread 同族但独立的一条 v7。
 	{name: "context_window_id", kind: "context-window"},

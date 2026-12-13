@@ -26,9 +26,12 @@ var CodexCLIUserAgentPrefixes = []string{
 var codexOfficialClientUAPrefixes = []string{
 	"codex_cli_rs/",
 	"codex-tui/",
+	"codex-cli/",
 	"codex_vscode/",
 	"codex_vscode_copilot/",
 	"codex_app/",
+	"codex-app-server-sdk/",
+	"codex_mcp_server/",
 	"codex_chatgpt_desktop/",
 	"codex_atlas/",
 	"codex_exec/",

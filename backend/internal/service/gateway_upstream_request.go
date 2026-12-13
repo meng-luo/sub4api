@@ -704,7 +704,7 @@ func (s *GatewayService) computeFinalCountTokensAnthropicBeta(
 			return mergeAnthropicBetaDropping(requiredBetas, clientBeta, effectiveDropSet), true
 		}
 		if clientBeta == "" {
-			return claude.CountTokensBetaHeader, true
+			return stripBetaTokensWithSet(claude.CountTokensBetaHeader, effectiveDropSet), true
 		}
 		beta := s.getBetaHeader(modelID, clientBeta)
 		if !strings.Contains(beta, claude.BetaTokenCounting) {

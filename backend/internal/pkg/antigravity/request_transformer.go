@@ -883,7 +883,9 @@ func isAntigravityOpusHighTierModel(model string) bool {
 	return strings.HasPrefix(lower, "claude-opus-4-6") ||
 		strings.HasPrefix(lower, "claude-opus-4-7") ||
 		strings.HasPrefix(lower, "claude-opus-4-8") ||
-		strings.HasPrefix(lower, "claude-opus-5-5")
+		lower == "claude-opus-5-5" ||
+		strings.HasPrefix(lower, "claude-opus-5-5-high") ||
+		strings.HasPrefix(lower, "claude-opus-5-5-max")
 }
 
 // carbonThinkingConfig preserves the upstream default when no effort is specified.

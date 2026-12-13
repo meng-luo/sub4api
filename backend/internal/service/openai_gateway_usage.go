@@ -1142,6 +1142,16 @@ func (s *OpenAIGatewayService) resolveOpenAIChannelPricing(ctx context.Context, 
 	return nil
 }
 
+// normalizeCodexRateLimitHeaderPrefix mirrors codex-rs rate_limits slug
+// normalization: trim, lowercase, strip optional leading "x-", and convert
+// underscores to hyphens (e.g. "codex_bengalfox" -> "codex-bengalfox").
+func normalizeCodexRateLimitHeaderPrefix(activeLimit string) string {
+	s := strings.ToLower(strings.TrimSpace(activeLimit))
+	s = strings.TrimPrefix(s, "x-")
+	s = strings.ReplaceAll(s, "_", "-")
+	return s
+}
+
 // ParseCodexRateLimitHeaders extracts Codex usage limits from response headers.
 // Exported for use in ratelimit_service when handling OpenAI 429 responses.
 func ParseCodexRateLimitHeaders(headers http.Header) *OpenAICodexUsageSnapshot {
@@ -1185,12 +1195,12 @@ func ParseCodexRateLimitHeaders(headers http.Header) *OpenAICodexUsageSnapshot {
 	}
 
 	// Codex 0.174+ uses x-codex-active-limit to select the active rate-limit
-	// header prefix (default "codex") and emits *-reset-at (Unix epoch) instead
-	// of *-reset-after-seconds. Support both active-limit prefixes and legacy
-	// "codex" headers transparently.
+	// header prefix (default "codex"), lowercasing and replacing '_' with '-'
+	// (codex_api::rate_limits: e.g. "codex_bengalfox" -> "x-codex-bengalfox-*"),
+	// and emits *-reset-at (Unix epoch) instead of *-reset-after-seconds.
 	prefixes := []string{"codex"}
 	if activeLimit := strings.TrimSpace(headers.Get("x-codex-active-limit")); activeLimit != "" {
-		normalizedPrefix := strings.ToLower(strings.TrimPrefix(activeLimit, "x-"))
+		normalizedPrefix := normalizeCodexRateLimitHeaderPrefix(activeLimit)
 		if normalizedPrefix != "" && normalizedPrefix != "codex" {
 			prefixes = []string{normalizedPrefix, "codex"}
 		}
@@ -1212,10 +1222,13 @@ func ParseCodexRateLimitHeaders(headers http.Header) *OpenAICodexUsageSnapshot {
 		return nil
 	}
 	firstResetAfter := func(window string) *int {
-		if v := firstInt(window + "-reset-after-seconds"); v != nil {
-			return v
-		}
+		// Check each bucket in priority order (active bucket before default "codex")
+		// so an active bucket's *-reset-at is never overridden by another bucket's
+		// *-reset-after-seconds.
 		for _, p := range prefixes {
+			if v := parseInt("x-" + p + "-" + window + "-reset-after-seconds"); v != nil {
+				return v
+			}
 			if v := parseResetAtSeconds("x-" + p + "-" + window + "-reset-at"); v != nil {
 				return v
 			}

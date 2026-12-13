@@ -2991,25 +2991,38 @@ func writeOpenAIPassthroughResponseHeaders(dst http.Header, src http.Header, fil
 		copyHeader(rawKey)
 	}
 
-	// Forward feature-scoped limit headers when x-codex-active-limit names a
-	// non-default prefix (Codex 0.174+ dynamic limit bucket protocol).
+	// Forward feature-scoped limit headers for both x-codex-active-limit (with
+	// codex-rs '_' -> '-' normalization) and any sibling x-<slug>-primary-used-percent
+	// buckets present on the response.
+	dynamicPrefixes := make(map[string]struct{})
 	if activeVals := getCaseInsensitiveValues(src, "x-codex-active-limit"); len(activeVals) > 0 {
-		prefix := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(activeVals[0]), "x-"))
-		if prefix != "" && prefix != "codex" {
-			for _, suffix := range []string{
-				"limit-name",
-				"primary-used-percent",
-				"primary-reset-after-seconds",
-				"primary-reset-at",
-				"primary-window-minutes",
-				"secondary-used-percent",
-				"secondary-reset-after-seconds",
-				"secondary-reset-at",
-				"secondary-window-minutes",
-				"primary-over-secondary-limit-percent",
-			} {
-				copyHeader("x-" + prefix + "-" + suffix)
+		if prefix := normalizeCodexRateLimitHeaderPrefix(activeVals[0]); prefix != "" && prefix != "codex" {
+			dynamicPrefixes[prefix] = struct{}{}
+		}
+	}
+	for k := range src {
+		lower := strings.ToLower(k)
+		if strings.HasPrefix(lower, "x-") && strings.HasSuffix(lower, "-primary-used-percent") {
+			slug := strings.TrimSuffix(strings.TrimPrefix(lower, "x-"), "-primary-used-percent")
+			if slug != "" && slug != "codex" {
+				dynamicPrefixes[slug] = struct{}{}
 			}
+		}
+	}
+	for prefix := range dynamicPrefixes {
+		for _, suffix := range []string{
+			"limit-name",
+			"primary-used-percent",
+			"primary-reset-after-seconds",
+			"primary-reset-at",
+			"primary-window-minutes",
+			"secondary-used-percent",
+			"secondary-reset-after-seconds",
+			"secondary-reset-at",
+			"secondary-window-minutes",
+			"primary-over-secondary-limit-percent",
+		} {
+			copyHeader("x-" + prefix + "-" + suffix)
 		}
 	}
 

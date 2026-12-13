@@ -76,9 +76,13 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 		prewarmPayload[k] = v
 	}
 	// Align with Codex CLI 0.174+/0.177.4 WS prewarm: send empty input with
-	// generate=false, then chain the real turn via previous_response_id.
+	// generate=false and prewarm client_metadata, then chain the real turn via
+	// previous_response_id.
 	prewarmPayload["input"] = []any{}
 	prewarmPayload["generate"] = false
+	if cm, ok := prewarmPayload["client_metadata"]; ok {
+		prewarmPayload["client_metadata"] = buildOpenAIWSPrewarmClientMetadata(cm)
+	}
 	prewarmPayloadJSON := payloadAsJSONBytes(prewarmPayload)
 
 	if err := lease.WriteJSONWithContextTimeout(ctx, prewarmPayload, s.openAIWSWriteTimeout()); err != nil {
@@ -182,6 +186,39 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 		time.Since(prewarmStart).Milliseconds(),
 	)
 	return prewarmResponseID, nil
+}
+
+// buildOpenAIWSPrewarmClientMetadata clones client_metadata for the WS prewarm
+// frame so turn-specific fields match Codex 0.177.4 wire captures:
+// turn_id="", root_turn_id omitted, and x-codex-turn-metadata uses
+// request_kind="prewarm", turn_id="", without root_turn_id/turn_trigger/turn_started_at_unix_ms.
+func buildOpenAIWSPrewarmClientMetadata(raw any) any {
+	cmMap, ok := raw.(map[string]any)
+	if !ok || cmMap == nil {
+		return raw
+	}
+	cloned := make(map[string]any, len(cmMap))
+	for k, v := range cmMap {
+		cloned[k] = v
+	}
+	if _, hasTurnID := cloned["turn_id"]; hasTurnID {
+		cloned["turn_id"] = ""
+	}
+	delete(cloned, "root_turn_id")
+	if rawTM, ok := cloned[openAIWSTurnMetadataHeader].(string); ok && strings.TrimSpace(rawTM) != "" {
+		var tm map[string]any
+		if err := json.Unmarshal([]byte(rawTM), &tm); err == nil && tm != nil {
+			tm["request_kind"] = "prewarm"
+			tm["turn_id"] = ""
+			delete(tm, "root_turn_id")
+			delete(tm, "turn_trigger")
+			delete(tm, "turn_started_at_unix_ms")
+			if marshaled, err := marshalCodexTurnMetadata(tm); err == nil {
+				cloned[openAIWSTurnMetadataHeader] = string(marshaled)
+			}
+		}
+	}
+	return cloned
 }
 
 func payloadAsJSON(payload map[string]any) string {

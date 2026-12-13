@@ -3,6 +3,7 @@
 package service
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"testing"
@@ -18,13 +19,16 @@ func TestParseCodexUsageHeaders_SupportsResetAtAndActiveLimitPrefix(t *testing.T
 	futureSecondary := time.Now().Add(600 * time.Second).Unix()
 
 	h := http.Header{}
-	h.Set("x-codex-active-limit", "codex_other")
-	h.Set("x-codex_other-primary-used-percent", "42.5")
-	h.Set("x-codex_other-primary-reset-at", strconv.FormatInt(futurePrimary, 10))
-	h.Set("x-codex_other-primary-window-minutes", "10080")
-	h.Set("x-codex_other-secondary-used-percent", "15")
-	h.Set("x-codex_other-secondary-reset-at", strconv.FormatInt(futureSecondary, 10))
-	h.Set("x-codex_other-secondary-window-minutes", "300")
+	// Codex 0.177.4 converts '_' -> '-' when deriving header prefix from x-codex-active-limit.
+	h.Set("x-codex-active-limit", "codex_bengalfox")
+	h.Set("x-codex-bengalfox-primary-used-percent", "42.5")
+	h.Set("x-codex-bengalfox-primary-reset-at", strconv.FormatInt(futurePrimary, 10))
+	h.Set("x-codex-bengalfox-primary-window-minutes", "10080")
+	h.Set("x-codex-bengalfox-secondary-used-percent", "15")
+	h.Set("x-codex-bengalfox-secondary-reset-at", strconv.FormatInt(futureSecondary, 10))
+	h.Set("x-codex-bengalfox-secondary-window-minutes", "300")
+	// Default codex bucket has a different legacy reset-after-seconds; active bucket's reset-at must win.
+	h.Set("x-codex-primary-reset-after-seconds", "99")
 
 	snap := ParseCodexRateLimitHeaders(h)
 	require.NotNil(t, snap)
@@ -45,8 +49,11 @@ func TestWriteOpenAIPassthroughResponseHeaders_ForwardsCodex0177RateLimitAndCred
 	src.Set("x-codex-credits-has-credits", "true")
 	src.Set("x-codex-credits-balance", "12.50")
 	src.Set("x-codex-safety-buffering-enabled", "true")
-	src.Set("x-codex_pro-primary-used-percent", "33")
-	src.Set("x-codex_pro-primary-reset-at", "1800001234")
+	src.Set("x-codex-pro-primary-used-percent", "33")
+	src.Set("x-codex-pro-primary-reset-at", "1800001234")
+	// Sibling feature-scoped bucket present alongside active limit must also be forwarded.
+	src.Set("x-codex-bengalfox-primary-used-percent", "12")
+	src.Set("x-codex-bengalfox-primary-reset-at", "1800005678")
 
 	dst := http.Header{}
 	writeOpenAIPassthroughResponseHeaders(dst, src, nil)
@@ -56,8 +63,34 @@ func TestWriteOpenAIPassthroughResponseHeaders_ForwardsCodex0177RateLimitAndCred
 	require.Equal(t, "true", dst.Get("X-Codex-Credits-Has-Credits"))
 	require.Equal(t, "12.50", dst.Get("X-Codex-Credits-Balance"))
 	require.Equal(t, "true", dst.Get("X-Codex-Safety-Buffering-Enabled"))
-	require.Equal(t, "33", dst.Get("X-Codex_pro-Primary-Used-Percent"))
-	require.Equal(t, "1800001234", dst.Get("X-Codex_pro-Primary-Reset-At"))
+	require.Equal(t, "33", dst.Get("X-Codex-Pro-Primary-Used-Percent"))
+	require.Equal(t, "1800001234", dst.Get("X-Codex-Pro-Primary-Reset-At"))
+	require.Equal(t, "12", dst.Get("X-Codex-Bengalfox-Primary-Used-Percent"))
+	require.Equal(t, "1800005678", dst.Get("X-Codex-Bengalfox-Primary-Reset-At"))
+}
+
+func TestBuildOpenAIWSPrewarmClientMetadata_AlignsWithCodex0177(t *testing.T) {
+	orig := map[string]any{
+		"session_id":   "sess-1",
+		"turn_id":      "turn-1",
+		"root_turn_id": "turn-1",
+		openAIWSTurnMetadataHeader: `{"session_id":"sess-1","turn_id":"turn-1","request_kind":"turn","root_turn_id":"turn-1","turn_trigger":"exec","turn_started_at_unix_ms":1700000000,"model":"gpt-6.3-astra"}`,
+	}
+	prewarmed, ok := buildOpenAIWSPrewarmClientMetadata(orig).(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "", prewarmed["turn_id"])
+	_, hasRoot := prewarmed["root_turn_id"]
+	require.False(t, hasRoot)
+
+	tmRaw, _ := prewarmed[openAIWSTurnMetadataHeader].(string)
+	require.Equal(t, "prewarm", gjson.Get(tmRaw, "request_kind").String())
+	require.Equal(t, "", gjson.Get(tmRaw, "turn_id").String())
+	require.False(t, gjson.Get(tmRaw, "root_turn_id").Exists())
+	require.False(t, gjson.Get(tmRaw, "turn_trigger").Exists())
+	require.False(t, gjson.Get(tmRaw, "turn_started_at_unix_ms").Exists())
+	// Original map must not be mutated.
+	require.Equal(t, "turn-1", orig["turn_id"])
+	require.Equal(t, "turn-1", orig["root_turn_id"])
 }
 
 func TestCodexGPT63AndGPT6SolDescriptorAlignment(t *testing.T) {
@@ -73,11 +106,28 @@ func TestCodexGPT63AndGPT6SolDescriptorAlignment(t *testing.T) {
 }
 
 func TestNormalizeClaudeOAuthRequestBody_SkipsTemperatureOnOpus47And48(t *testing.T) {
-	for _, model := range []string{"claude-opus-4-7", "claude-opus-4-8", "claude-opus-5-5", "claude-fable-5-2", "claude-mythos-5-2"} {
+	for _, model := range []string{
+		"claude-opus-4-7",
+		"claude-opus-4-8",
+		"claude-opus-4-8@20260529",
+		"us.anthropic.claude-opus-5-5-v1:0",
+		"claude-opus-5-5",
+		"claude-fable-5-2",
+		"claude-mythos-5-2",
+	} {
+		require.True(t, claude.RejectsTemperature(model), "RejectsTemperature should be true for %s", model)
 		body := []byte(`{"model":"` + model + `","messages":[{"role":"user","content":"hi"}]}`)
 		out, _ := normalizeClaudeOAuthRequestBody(body, model, claudeOAuthNormalizeOptions{})
 		require.False(t, gjson.GetBytes(out, "temperature").Exists(), "must not inject temperature for %s", model)
 	}
+}
+
+func TestGenerateSessionString_IncludesCCEntrypoint(t *testing.T) {
+	raw, err := generateSessionString()
+	require.NoError(t, err)
+	var m map[string]string
+	require.NoError(t, json.Unmarshal([]byte(raw), &m))
+	require.Equal(t, "cli", m["cc_entrypoint"])
 }
 
 func TestClaude21346BetaAlignmentAndLegacyFallbackSanitize(t *testing.T) {
@@ -96,4 +146,12 @@ func TestClaude21346BetaAlignmentAndLegacyFallbackSanitize(t *testing.T) {
 	require.False(t, changed)
 	require.True(t, gjson.GetBytes(sanitized, "fallbacks").Exists())
 	require.True(t, gjson.GetBytes(sanitized, "fallback_credit_token").Exists())
+}
+
+func TestAntigravityTierAliases_PricingNormalization(t *testing.T) {
+	require.Equal(t, "claude-opus-5-5", normalizeAntigravityClaudeTierAlias("claude-opus-5-5-max"))
+	require.Equal(t, "claude-sonnet-5-5", normalizeAntigravityClaudeTierAlias("claude-sonnet-5-5-max"))
+	require.Equal(t, "gemini-4-hydrogen", normalizeGeminiThinkingTierAlias("gemini-4-hydrogen-low"))
+	require.Equal(t, "gemini-4-hydrogen", normalizeGeminiThinkingTierAlias("gemini-4-hydrogen-xhigh"))
+	require.Equal(t, "gemini-4-hydrogen", normalizeGeminiThinkingTierAlias("gemini-4-hydrogen-tiered-xhigh"))
 }

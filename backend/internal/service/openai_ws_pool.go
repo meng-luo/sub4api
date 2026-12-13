@@ -90,6 +90,7 @@ type openAIWSHandshakeCompatibilityKey struct {
 	codexExclude             string
 	codexExcludeStreamFields string
 	codexParentThreadID      string
+	codexRootTurnID          string
 	codexGuardian            string
 	codexCyberAccessProgram  string
 	openAISubagent           string
@@ -2392,6 +2393,7 @@ func normalizeOpenAIWSHandshakeCompatibility(account *Account, headers http.Head
 		codexExclude:             normalizeOpenAIWSStableIdentityHeader(headers, "x-codex-exclude"),
 		codexExcludeStreamFields: normalizeOpenAIWSStableIdentityHeader(headers, "x-codex-exclude-stream-fields"),
 		codexParentThreadID:      normalizeOpenAIWSStableIdentityHeader(headers, "x-codex-parent-thread-id"),
+		codexRootTurnID:          normalizeOpenAIWSStableIdentityHeader(headers, "x-codex-root-turn-id"),
 		codexGuardian:            normalizeOpenAIWSStableIdentityHeader(headers, "x-codex-guardian"),
 		codexCyberAccessProgram:  normalizeOpenAIWSStableIdentityHeader(headers, "x-codex-cyber-access-program"),
 		openAISubagent:           normalizeOpenAIWSStableIdentityHeader(headers, "x-openai-subagent"),

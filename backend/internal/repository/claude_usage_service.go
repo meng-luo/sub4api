@@ -16,9 +16,9 @@ import (
 
 const defaultClaudeUsageURL = "https://api.anthropic.com/api/oauth/usage"
 
-// 默认 User-Agent，与当前内置 Claude Code CLI 版本保持同步
+// 默认 User-Agent，与当前生效的 Claude Code CLI 版本保持同步
 func defaultUsageUserAgent() string {
-	return "claude-code/" + claude.CLIVersion()
+	return "claude-code/" + claude.EffectiveCLIVersion()
 }
 
 type claudeUsageService struct {
