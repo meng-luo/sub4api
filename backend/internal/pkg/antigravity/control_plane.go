@@ -133,14 +133,95 @@ type FetchAdminControlsRequest struct {
 	Project string `json:"project"`
 }
 
-// AdminControlsResponse 解析 L1 AdminControls 中影响风控与审计的关键策略字段。
+// AdminControlsPayload 解析 v1internal 1.5.30 新增的嵌套 adminControls 结构。
+type AdminControlsPayload struct {
+	AgentControls   *AdminAgentControls   `json:"agentControls,omitempty"`
+	BrowserControls *AdminBrowserControls `json:"browserControls,omitempty"`
+	FeatureControls *AdminFeatureControls `json:"featureControls,omitempty"`
+	MCPControls     *AdminMCPControls     `json:"mcpControls,omitempty"`
+	PluginControls  *AdminPluginControls  `json:"pluginControls,omitempty"`
+}
+
+// AdminControlsResponse 解析 L1 FetchAdminControlsResponse 中影响风控与审计的关键策略字段。
+// 兼容 agy 1.5.30 的 v1internal 嵌套 adminControls + 顶层扁平字段，以及旧版/BAIC 顶层结构。
 type AdminControlsResponse struct {
+	// v1internal 顶层标准字段（agy 1.5.26 / 1.5.30）
+	AdminControlsApplicable bool   `json:"adminControlsApplicable,omitempty"`
+	DisableTelemetry        bool   `json:"disableTelemetry,omitempty"`
+	DisableFeedback         bool   `json:"disableFeedback,omitempty"`
+	SecureModeEnabled       bool   `json:"secureModeEnabled,omitempty"`
+	StrictModeDisabled      bool   `json:"strictModeDisabled,omitempty"`
+	AgentSetting            string `json:"agentSetting,omitempty"`
+	BrowserSetting          string `json:"browserSetting,omitempty"`
+	CLIFeatureSetting       string `json:"cliFeatureSetting,omitempty"`
+	MCPSetting              string `json:"mcpSetting,omitempty"`
+	TurboModeSetting        string `json:"turboModeSetting,omitempty"`
+
+	// agy 1.5.30 v1internal 新增嵌套结构
+	AdminControls *AdminControlsPayload `json:"adminControls,omitempty"`
+
+	// 兼容旧版/BAIC 顶层字段
 	AgentControls   *AdminAgentControls   `json:"agentControls,omitempty"`
 	BrowserControls *AdminBrowserControls `json:"browserControls,omitempty"`
 	FeatureControls *AdminFeatureControls `json:"featureControls,omitempty"`
 	LoggingControls *AdminLoggingControls `json:"loggingControls,omitempty"`
 	MCPControls     *AdminMCPControls     `json:"mcpControls,omitempty"`
 	PluginControls  *AdminPluginControls  `json:"pluginControls,omitempty"`
+}
+
+// EffectiveAgentControls 返回生效的 AgentControls（优先 1.5.30 嵌套字段，回退顶层字段）。
+func (r *AdminControlsResponse) EffectiveAgentControls() *AdminAgentControls {
+	if r == nil {
+		return nil
+	}
+	if r.AdminControls != nil && r.AdminControls.AgentControls != nil {
+		return r.AdminControls.AgentControls
+	}
+	return r.AgentControls
+}
+
+// EffectiveBrowserControls 返回生效的 BrowserControls。
+func (r *AdminControlsResponse) EffectiveBrowserControls() *AdminBrowserControls {
+	if r == nil {
+		return nil
+	}
+	if r.AdminControls != nil && r.AdminControls.BrowserControls != nil {
+		return r.AdminControls.BrowserControls
+	}
+	return r.BrowserControls
+}
+
+// EffectiveFeatureControls 返回生效的 FeatureControls。
+func (r *AdminControlsResponse) EffectiveFeatureControls() *AdminFeatureControls {
+	if r == nil {
+		return nil
+	}
+	if r.AdminControls != nil && r.AdminControls.FeatureControls != nil {
+		return r.AdminControls.FeatureControls
+	}
+	return r.FeatureControls
+}
+
+// EffectiveMCPControls 返回生效的 MCPControls。
+func (r *AdminControlsResponse) EffectiveMCPControls() *AdminMCPControls {
+	if r == nil {
+		return nil
+	}
+	if r.AdminControls != nil && r.AdminControls.MCPControls != nil {
+		return r.AdminControls.MCPControls
+	}
+	return r.MCPControls
+}
+
+// EffectivePluginControls 返回生效的 PluginControls。
+func (r *AdminControlsResponse) EffectivePluginControls() *AdminPluginControls {
+	if r == nil {
+		return nil
+	}
+	if r.AdminControls != nil && r.AdminControls.PluginControls != nil {
+		return r.AdminControls.PluginControls
+	}
+	return r.PluginControls
 }
 
 type AdminAgentControls struct {
@@ -157,6 +238,8 @@ type AdminBrowserControls struct {
 }
 
 type AdminFeatureControls struct {
+	LocalAgentsDisabled  bool `json:"localAgentsDisabled,omitempty"`
+	RemoteAgentsEnabled  bool `json:"remoteAgentsEnabled,omitempty"`
 	RemoteControlEnabled bool `json:"remoteControlEnabled,omitempty"`
 }
 
@@ -222,16 +305,18 @@ func (c *Client) FetchAdminControls(ctx context.Context, baseURL, accessToken, p
 	return &parsed, raw, nil
 }
 
-// RecordClientEventRequest 逐 RPC 事件上报请求体（POST /v1internal:recordClientEvent）。
+// CodeAssistMetric 对齐 google.internal.cloud.code.v1internal.CodeAssistMetric。
+type CodeAssistMetric struct {
+	Timestamp      string            `json:"timestamp,omitempty"`
+	MetricMetadata map[string]string `json:"metricMetadata,omitempty"`
+}
+
+// RecordClientEventRequest 对齐 google.internal.cloud.code.v1internal.RecordClientEventRequest
+// （POST /v1internal:recordClientEvent）。
 type RecordClientEventRequest struct {
-	InstanceUUID    string `json:"instanceUuid,omitempty"`
-	InstanceVersion string `json:"instanceVersion,omitempty"`
-	ClientSurface   string `json:"clientSurface,omitempty"`
-	RPCMethod       string `json:"rpcMethod,omitempty"`
-	EventType       string `json:"eventType,omitempty"`
-	DurationMs      int64  `json:"durationMs,omitempty"`
-	CommandCount    int32  `json:"commandCount,omitempty"`
-	ErrorDetails    string `json:"errorDetails,omitempty"`
+	Project string            `json:"project,omitempty"`
+	IDEType string            `json:"ideType,omitempty"`
+	Metric  *CodeAssistMetric `json:"metric,omitempty"`
 }
 
 // RecordClientEvent 上报客户端 RPC 事件，保持正常 agy 客户端行为基线。

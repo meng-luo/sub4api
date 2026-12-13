@@ -123,10 +123,12 @@ var DefaultAntigravityModelMapping = map[string]string{
 	"claude-fable-5-1":           "claude-fable-5-1",         // 官方模型
 	"claude-fable-5":             "claude-fable-5",           // 官方模型
 	"claude-opus-5-5":            "claude-opus-5-5-high",     // 简称映射
+	"claude-opus-5-5-max":        "claude-opus-5-5-max",      // 官方模型
 	"claude-opus-5-5-high":       "claude-opus-5-5-high",     // 官方模型
 	"claude-opus-5-5-medium":     "claude-opus-5-5-medium",   // 官方模型
 	"claude-opus-5-5-low":        "claude-opus-5-5-low",      // 官方模型
 	"claude-sonnet-5-5":          "claude-sonnet-5-5-high",   // 简称映射
+	"claude-sonnet-5-5-max":      "claude-sonnet-5-5-max",    // 官方模型
 	"claude-sonnet-5-5-high":     "claude-sonnet-5-5-high",   // 官方模型
 	"claude-sonnet-5-5-medium":   "claude-sonnet-5-5-medium", // 官方模型
 	"claude-sonnet-5-5-low":      "claude-sonnet-5-5-low",    // 官方模型
@@ -169,6 +171,9 @@ var DefaultAntigravityModelMapping = map[string]string{
 	"gemini-3.1-flash-image": "gemini-3.1-flash-image",
 	// Gemini 3.1 image preview 映射
 	"gemini-3.1-flash-image-preview": "gemini-3.1-flash-image",
+	// Gemini 3.1 Flash Lite (agy 1.5.30)
+	"gemini-3.1-flash-lite":         "gemini-3.1-flash-lite",
+	"gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite",
 	// Gemini 3.6 Flash tiered models
 	"gemini-3.6-flash":        "gemini-3.6-flash",
 	"gemini-3.6-flash-high":   "gemini-3.6-flash-high",
@@ -203,6 +208,7 @@ var DefaultAntigravityModelMapping = map[string]string{
 	"gemini-4-hydrogen-xhigh":        "gemini-4-hydrogen-xhigh",
 	"gemini-4-hydrogen-high":         "gemini-4-hydrogen-high",
 	"gemini-4-hydrogen-medium":       "gemini-4-hydrogen-medium",
+	"gemini-4-hydrogen-low":          "gemini-4-hydrogen-low",
 	"gemini-4-hydrogen-tiered-high":  "gemini-4-hydrogen-tiered-high",
 	"gemini-4-hydrogen-tiered-xhigh": "gemini-4-hydrogen-tiered-xhigh",
 	// Gemini 3 image 兼容映射（向 3.1 image 迁移）

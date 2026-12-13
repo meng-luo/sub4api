@@ -50,9 +50,12 @@ const codexOfficialClientFamilyPrefix = "codex "
 var codexOfficialClientOriginators = map[string]bool{
 	"codex_cli_rs":          true, // CLI 默认 DEFAULT_ORIGINATOR
 	CodexTUIOriginator:      true, // 交互式 TUI（连字符，真实流量占比最高）
+	"codex-cli":             true, // CLI 变体 originator
 	"codex_vscode":          true, // VSCode/Cursor 扩展
 	"codex_vscode_copilot":  true, // 扩展 GitHub Copilot 集成模式
 	"codex_app":             true, // 历史保留
+	"codex-app-server-sdk":  true, // App Server SDK
+	"codex_mcp_server":      true, // MCP Server
 	"codex_chatgpt_desktop": true, // is_first_party_chat_originator
 	"codex_atlas":           true, // is_first_party_chat_originator
 	"codex_exec":            true, // codex exec 非交互

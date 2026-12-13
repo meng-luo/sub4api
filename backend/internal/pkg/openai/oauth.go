@@ -25,8 +25,8 @@ const (
 	// Default redirect URI (can be customized)
 	DefaultRedirectURI = "http://localhost:1455/auth/callback"
 
-	// Scopes
-	DefaultScopes = "openid profile email offline_access"
+	// Scopes (aligned with Codex CLI 0.174+/0.177.4)
+	DefaultScopes = "openid profile email offline_access api.connectors.read api.connectors.invoke"
 	// RefreshScopes - scope for token refresh (without offline_access, aligned with CRS project)
 	RefreshScopes = "openid profile email"
 
@@ -201,6 +201,7 @@ func BuildAuthorizationURLForPlatform(state, codeChallenge, redirectURI, platfor
 	params.Set("id_token_add_organizations", "true")
 	if codexFlow {
 		params.Set("codex_cli_simplified_flow", "true")
+		params.Set("originator", "codex_cli_rs")
 	}
 
 	return fmt.Sprintf("%s?%s", AuthorizeURL, params.Encode())

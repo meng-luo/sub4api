@@ -59,8 +59,10 @@ var codexTurnMetadataKeyOrder = [...]string{
 	"turn_started_at_unix_ms",
 	"history_ingest_requested",
 	"analytics_enabled",
-	// model 是 Codex 0.171.0 实测 payload 的最后一个声明字段（排在 analytics_enabled 之后）。
+	// model 是 Codex 0.171.0 实测 payload 的最后一个声明字段（排在 analytics_enabled 之后），
+	// reasoning_effort 紧随其后（0.174+ / 0.177.4 实测）。
 	"model",
+	"reasoning_effort",
 	"compaction",
 }
 

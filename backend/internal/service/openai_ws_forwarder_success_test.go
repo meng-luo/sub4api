@@ -1496,7 +1496,9 @@ func TestOpenAIGatewayService_Forward_WSv2_GeneratePrewarm(t *testing.T) {
 	secondWrite := requestToJSONString(captureConn.writes[1])
 	require.True(t, gjson.Get(firstWrite, "generate").Exists())
 	require.False(t, gjson.Get(firstWrite, "generate").Bool())
+	require.Empty(t, gjson.Get(firstWrite, "input").Array(), "prewarm frame should send empty input")
 	require.False(t, gjson.Get(secondWrite, "generate").Exists())
+	require.Equal(t, "resp_prewarm_1", gjson.Get(secondWrite, "previous_response_id").String(), "turn frame should chain onto prewarm response ID")
 }
 
 func TestOpenAIGatewayService_PrewarmReadHonorsParentContext(t *testing.T) {
@@ -1532,7 +1534,7 @@ func TestOpenAIGatewayService_PrewarmReadHonorsParentContext(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	err := svc.performOpenAIWSGeneratePrewarm(
+	_, err := svc.performOpenAIWSGeneratePrewarm(
 		ctx,
 		lease,
 		OpenAIWSProtocolDecision{Transport: OpenAIUpstreamTransportResponsesWebsocketV2},

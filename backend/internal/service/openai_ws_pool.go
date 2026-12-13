@@ -89,6 +89,12 @@ type openAIWSHandshakeCompatibilityKey struct {
 	betaFeatures             string
 	codexExclude             string
 	codexExcludeStreamFields string
+	codexParentThreadID      string
+	codexGuardian            string
+	codexCyberAccessProgram  string
+	openAISubagent           string
+	openAIMemgenRequest      string
+	responsesTimingMetrics   string
 	originator               string
 	codexInstallationID      string
 	sessionIDHyphen          string
@@ -2385,6 +2391,12 @@ func normalizeOpenAIWSHandshakeCompatibility(account *Account, headers http.Head
 		betaFeatures:             normalizeOpenAIWSBetaFeatures(headers),
 		codexExclude:             normalizeOpenAIWSStableIdentityHeader(headers, "x-codex-exclude"),
 		codexExcludeStreamFields: normalizeOpenAIWSStableIdentityHeader(headers, "x-codex-exclude-stream-fields"),
+		codexParentThreadID:      normalizeOpenAIWSStableIdentityHeader(headers, "x-codex-parent-thread-id"),
+		codexGuardian:            normalizeOpenAIWSStableIdentityHeader(headers, "x-codex-guardian"),
+		codexCyberAccessProgram:  normalizeOpenAIWSStableIdentityHeader(headers, "x-codex-cyber-access-program"),
+		openAISubagent:           normalizeOpenAIWSStableIdentityHeader(headers, "x-openai-subagent"),
+		openAIMemgenRequest:      normalizeOpenAIWSStableIdentityHeader(headers, "x-openai-memgen-request"),
+		responsesTimingMetrics:   normalizeOpenAIWSStableIdentityHeader(headers, "x-responsesapi-include-timing-metrics"),
 		reportedIdentity:         account.headerOverrideReportedIdentity(headers),
 	}
 	if account.UsesOpenAICodexProtocol() {

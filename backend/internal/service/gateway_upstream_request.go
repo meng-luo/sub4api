@@ -642,6 +642,7 @@ func (s *GatewayService) computeFinalAnthropicBeta(
 			var incomingBetas []string
 			for _, token := range []string{
 				claude.BetaStructuredOutputs,
+				claude.BetaStructuredOutputs20251215,
 				claude.BetaMidConversationToolChanges,
 				claude.BetaInlineTools,
 			} {

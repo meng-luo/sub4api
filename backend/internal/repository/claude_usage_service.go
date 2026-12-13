@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/MACOS-DO/sub4api/internal/pkg/claude"
 	infraerrors "github.com/MACOS-DO/sub4api/internal/pkg/errors"
 	"github.com/MACOS-DO/sub4api/internal/pkg/httpclient"
 	"github.com/MACOS-DO/sub4api/internal/service"
@@ -15,8 +16,10 @@ import (
 
 const defaultClaudeUsageURL = "https://api.anthropic.com/api/oauth/usage"
 
-// 默认 User-Agent，与用户抓包的请求一致
-const defaultUsageUserAgent = "claude-code/2.1.7"
+// 默认 User-Agent，与当前内置 Claude Code CLI 版本保持同步
+func defaultUsageUserAgent() string {
+	return "claude-code/" + claude.CLIVersion()
+}
 
 type claudeUsageService struct {
 	usageURL          string
@@ -60,7 +63,7 @@ func (s *claudeUsageService) FetchUsageWithOptions(ctx context.Context, opts *se
 	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
 
 	// 设置 User-Agent（优先使用缓存的 Fingerprint，否则使用默认值）
-	userAgent := defaultUsageUserAgent
+	userAgent := defaultUsageUserAgent()
 	if opts.Fingerprint != nil && opts.Fingerprint.UserAgent != "" {
 		userAgent = opts.Fingerprint.UserAgent
 	}

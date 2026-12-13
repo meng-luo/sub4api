@@ -1148,9 +1148,11 @@ func ParseCodexRateLimitHeaders(headers http.Header) *OpenAICodexUsageSnapshot {
 	snapshot := &OpenAICodexUsageSnapshot{}
 	hasData := false
 
+	now := time.Now()
+
 	// Helper to parse float64 from header
 	parseFloat := func(key string) *float64 {
-		if v := headers.Get(key); v != "" {
+		if v := strings.TrimSpace(headers.Get(key)); v != "" {
 			if f, err := strconv.ParseFloat(v, 64); err == nil {
 				return &f
 			}
@@ -1160,7 +1162,7 @@ func ParseCodexRateLimitHeaders(headers http.Header) *OpenAICodexUsageSnapshot {
 
 	// Helper to parse int from header
 	parseInt := func(key string) *int {
-		if v := headers.Get(key); v != "" {
+		if v := strings.TrimSpace(headers.Get(key)); v != "" {
 			if i, err := strconv.Atoi(v); err == nil {
 				return &i
 			}
@@ -1168,36 +1170,89 @@ func ParseCodexRateLimitHeaders(headers http.Header) *OpenAICodexUsageSnapshot {
 		return nil
 	}
 
+	// Helper to parse Unix epoch timestamp (reset-at) into remaining seconds.
+	parseResetAtSeconds := func(key string) *int {
+		if v := strings.TrimSpace(headers.Get(key)); v != "" {
+			if epochSec, err := strconv.ParseInt(v, 10, 64); err == nil && epochSec > 0 {
+				remaining := int(epochSec - now.Unix())
+				if remaining < 0 {
+					remaining = 0
+				}
+				return &remaining
+			}
+		}
+		return nil
+	}
+
+	// Codex 0.174+ uses x-codex-active-limit to select the active rate-limit
+	// header prefix (default "codex") and emits *-reset-at (Unix epoch) instead
+	// of *-reset-after-seconds. Support both active-limit prefixes and legacy
+	// "codex" headers transparently.
+	prefixes := []string{"codex"}
+	if activeLimit := strings.TrimSpace(headers.Get("x-codex-active-limit")); activeLimit != "" {
+		normalizedPrefix := strings.ToLower(strings.TrimPrefix(activeLimit, "x-"))
+		if normalizedPrefix != "" && normalizedPrefix != "codex" {
+			prefixes = []string{normalizedPrefix, "codex"}
+		}
+	}
+	firstFloat := func(suffix string) *float64 {
+		for _, p := range prefixes {
+			if v := parseFloat("x-" + p + "-" + suffix); v != nil {
+				return v
+			}
+		}
+		return nil
+	}
+	firstInt := func(suffix string) *int {
+		for _, p := range prefixes {
+			if v := parseInt("x-" + p + "-" + suffix); v != nil {
+				return v
+			}
+		}
+		return nil
+	}
+	firstResetAfter := func(window string) *int {
+		if v := firstInt(window + "-reset-after-seconds"); v != nil {
+			return v
+		}
+		for _, p := range prefixes {
+			if v := parseResetAtSeconds("x-" + p + "-" + window + "-reset-at"); v != nil {
+				return v
+			}
+		}
+		return nil
+	}
+
 	// Primary (weekly) limits
-	if v := parseFloat("x-codex-primary-used-percent"); v != nil {
+	if v := firstFloat("primary-used-percent"); v != nil {
 		snapshot.PrimaryUsedPercent = v
 		hasData = true
 	}
-	if v := parseInt("x-codex-primary-reset-after-seconds"); v != nil {
+	if v := firstResetAfter("primary"); v != nil {
 		snapshot.PrimaryResetAfterSeconds = v
 		hasData = true
 	}
-	if v := parseInt("x-codex-primary-window-minutes"); v != nil {
+	if v := firstInt("primary-window-minutes"); v != nil {
 		snapshot.PrimaryWindowMinutes = v
 		hasData = true
 	}
 
 	// Secondary (5h) limits
-	if v := parseFloat("x-codex-secondary-used-percent"); v != nil {
+	if v := firstFloat("secondary-used-percent"); v != nil {
 		snapshot.SecondaryUsedPercent = v
 		hasData = true
 	}
-	if v := parseInt("x-codex-secondary-reset-after-seconds"); v != nil {
+	if v := firstResetAfter("secondary"); v != nil {
 		snapshot.SecondaryResetAfterSeconds = v
 		hasData = true
 	}
-	if v := parseInt("x-codex-secondary-window-minutes"); v != nil {
+	if v := firstInt("secondary-window-minutes"); v != nil {
 		snapshot.SecondaryWindowMinutes = v
 		hasData = true
 	}
 
 	// Overflow ratio
-	if v := parseFloat("x-codex-primary-over-secondary-limit-percent"); v != nil {
+	if v := firstFloat("primary-over-secondary-limit-percent"); v != nil {
 		snapshot.PrimaryOverSecondaryPercent = v
 		hasData = true
 	}
@@ -1206,7 +1261,7 @@ func ParseCodexRateLimitHeaders(headers http.Header) *OpenAICodexUsageSnapshot {
 		return nil
 	}
 
-	snapshot.UpdatedAt = time.Now().Format(time.RFC3339)
+	snapshot.UpdatedAt = now.Format(time.RFC3339)
 	return snapshot
 }
 

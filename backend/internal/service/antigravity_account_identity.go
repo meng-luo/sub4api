@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -439,6 +440,12 @@ func syncAntigravityL1Policies(ctx context.Context, client *antigravity.Client, 
 			"account_name", account.Name,
 		)
 	}
+	if adminResp != nil && adminResp.SecureModeEnabled {
+		slog.Warn("antigravity_admin_secure_mode_enabled",
+			"account_id", account.ID,
+			"account_name", account.Name,
+		)
+	}
 }
 
 // ── Gateway 控制面钩子（writeTrajectoryAcls & recordClientEvent） ──────────────
@@ -530,17 +537,29 @@ func (s *AntigravityGatewayService) reportAntigravityClientEventAsync(
 	}
 	identity := resolveAntigravityAccountIdentity(account)
 	version := antigravity.GetUserAgentVersionForContext(ctx)
-	event := &antigravity.RecordClientEventRequest{
-		InstanceUUID:    identity.InstanceUUID,
-		InstanceVersion: version,
-		ClientSurface:   "CLI",
-		RPCMethod:       rpcMethod,
-		EventType:       "RPC_SUCCESS",
-		DurationMs:      duration.Milliseconds(),
+	projectID := strings.TrimSpace(account.GetCredential("project_id"))
+	if projectID == "" {
+		projectID = antigravity.ConsumerDefaultProject
+	}
+	status := "ok"
+	meta := map[string]string{
+		"instance_uuid":    identity.InstanceUUID,
+		"instance_version": version,
+		"rpc_method":       rpcMethod,
+		"duration_ms":      strconv.FormatInt(duration.Milliseconds(), 10),
 	}
 	if rpcErr != nil {
-		event.EventType = "RPC_ERROR"
-		event.ErrorDetails = truncateString(rpcErr.Error(), 256)
+		status = "error"
+		meta["error_details"] = truncateString(rpcErr.Error(), 256)
+	}
+	meta["status"] = status
+	event := &antigravity.RecordClientEventRequest{
+		Project: projectID,
+		IDEType: "ANTIGRAVITY",
+		Metric: &antigravity.CodeAssistMetric{
+			Timestamp:      time.Now().UTC().Format(time.RFC3339),
+			MetricMetadata: meta,
+		},
 	}
 
 	// 使用独立背景 context，避免客户端连接关闭导致异步上报立即取消。

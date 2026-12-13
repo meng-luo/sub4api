@@ -2956,23 +2956,60 @@ func writeOpenAIPassthroughResponseHeaders(dst http.Header, src http.Header, fil
 		return nil
 	}
 
-	for _, rawKey := range []string{
-		"x-codex-primary-used-percent",
-		"x-codex-primary-reset-after-seconds",
-		"x-codex-primary-window-minutes",
-		"x-codex-secondary-used-percent",
-		"x-codex-secondary-reset-after-seconds",
-		"x-codex-secondary-window-minutes",
-		"x-codex-primary-over-secondary-limit-percent",
-	} {
+	copyHeader := func(rawKey string) {
 		vals := getCaseInsensitiveValues(src, rawKey)
 		if len(vals) == 0 {
-			continue
+			return
 		}
 		key := http.CanonicalHeaderKey(rawKey)
 		dst.Del(key)
 		for _, v := range vals {
 			dst.Add(key, v)
+		}
+	}
+
+	for _, rawKey := range []string{
+		"x-codex-active-limit",
+		"x-codex-limit-name",
+		"x-codex-primary-used-percent",
+		"x-codex-primary-reset-after-seconds",
+		"x-codex-primary-reset-at",
+		"x-codex-primary-window-minutes",
+		"x-codex-secondary-used-percent",
+		"x-codex-secondary-reset-after-seconds",
+		"x-codex-secondary-reset-at",
+		"x-codex-secondary-window-minutes",
+		"x-codex-primary-over-secondary-limit-percent",
+		"x-codex-credits-has-credits",
+		"x-codex-credits-unlimited",
+		"x-codex-credits-balance",
+		"x-codex-rate-limit-reached-type",
+		"x-codex-promo-message",
+		"x-codex-safety-buffering-enabled",
+		"x-codex-safety-buffering-faster-model",
+	} {
+		copyHeader(rawKey)
+	}
+
+	// Forward feature-scoped limit headers when x-codex-active-limit names a
+	// non-default prefix (Codex 0.174+ dynamic limit bucket protocol).
+	if activeVals := getCaseInsensitiveValues(src, "x-codex-active-limit"); len(activeVals) > 0 {
+		prefix := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(activeVals[0]), "x-"))
+		if prefix != "" && prefix != "codex" {
+			for _, suffix := range []string{
+				"limit-name",
+				"primary-used-percent",
+				"primary-reset-after-seconds",
+				"primary-reset-at",
+				"primary-window-minutes",
+				"secondary-used-percent",
+				"secondary-reset-after-seconds",
+				"secondary-reset-at",
+				"secondary-window-minutes",
+				"primary-over-secondary-limit-percent",
+			} {
+				copyHeader("x-" + prefix + "-" + suffix)
+			}
 		}
 	}
 

@@ -409,6 +409,7 @@ func (s *AntigravityGatewayService) TestConnection(ctx context.Context, account 
 
 // TestConnectionWithPrompt 测试 Antigravity 账号连接，支持为图片生成模型指定测试提示词。
 func (s *AntigravityGatewayService) TestConnectionWithPrompt(ctx context.Context, account *Account, modelID string, prompt string) (*TestConnectionResult, error) {
+	ctx = withAntigravityAccountContext(ctx, account)
 
 	// 获取 token
 	if s.tokenProvider == nil {

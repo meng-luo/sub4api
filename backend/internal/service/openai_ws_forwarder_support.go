@@ -30,17 +30,17 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 	account *Account,
 	stateStore OpenAIWSStateStore,
 	groupID int64,
-) error {
+) (string, error) {
 	if s == nil {
-		return nil
+		return "", nil
 	}
 	if lease == nil || account == nil {
 		logOpenAIWSModeInfo("prewarm_skip reason=invalid_state has_lease=%v has_account=%v", lease != nil, account != nil)
-		return nil
+		return "", nil
 	}
 	connID := strings.TrimSpace(lease.ConnID())
 	if !s.isOpenAIWSGeneratePrewarmEnabled() {
-		return nil
+		return "", nil
 	}
 	if decision.Transport != OpenAIUpstreamTransportResponsesWebsocketV2 {
 		logOpenAIWSModeInfo(
@@ -49,7 +49,7 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 			connID,
 			normalizeOpenAIWSLogValue(string(decision.Transport)),
 		)
-		return nil
+		return "", nil
 	}
 	if strings.TrimSpace(previousResponseID) != "" {
 		logOpenAIWSModeInfo(
@@ -58,15 +58,15 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 			connID,
 			truncateOpenAIWSLogValue(previousResponseID, openAIWSIDValueMaxLen),
 		)
-		return nil
+		return "", nil
 	}
 	if lease.IsPrewarmed() {
 		logOpenAIWSModeInfo("prewarm_skip account_id=%d conn_id=%s reason=already_prewarmed", account.ID, connID)
-		return nil
+		return "", nil
 	}
 	if NeedsToolContinuation(reqBody) {
 		logOpenAIWSModeInfo("prewarm_skip account_id=%d conn_id=%s reason=tool_continuation", account.ID, connID)
-		return nil
+		return "", nil
 	}
 	prewarmStart := time.Now()
 	logOpenAIWSModeInfo("prewarm_start account_id=%d conn_id=%s", account.ID, connID)
@@ -75,6 +75,9 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 	for k, v := range payload {
 		prewarmPayload[k] = v
 	}
+	// Align with Codex CLI 0.174+/0.177.4 WS prewarm: send empty input with
+	// generate=false, then chain the real turn via previous_response_id.
+	prewarmPayload["input"] = []any{}
 	prewarmPayload["generate"] = false
 	prewarmPayloadJSON := payloadAsJSONBytes(prewarmPayload)
 
@@ -86,7 +89,7 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 			connID,
 			truncateOpenAIWSLogValue(err.Error(), openAIWSLogValueMaxLen),
 		)
-		return wrapOpenAIWSFallback("prewarm_write", err)
+		return "", wrapOpenAIWSFallback("prewarm_write", err)
 	}
 	logOpenAIWSModeInfo("prewarm_write_sent account_id=%d conn_id=%s payload_bytes=%d", account.ID, connID, len(prewarmPayloadJSON))
 
@@ -107,7 +110,7 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 				truncateOpenAIWSLogValue(readErr.Error(), openAIWSLogValueMaxLen),
 				prewarmEventCount,
 			)
-			return wrapOpenAIWSFallback("prewarm_"+classifyOpenAIWSReadFallbackReason(readErr), readErr)
+			return "", wrapOpenAIWSFallback("prewarm_"+classifyOpenAIWSReadFallbackReason(readErr), readErr)
 		}
 
 		eventType, eventResponseID, _ := parseOpenAIWSEventEnvelope(message)
@@ -152,9 +155,9 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 			)
 			lease.MarkBroken()
 			if canFallback {
-				return wrapOpenAIWSFallback("prewarm_"+fallbackReason, errors.New(errMsg))
+				return "", wrapOpenAIWSFallback("prewarm_"+fallbackReason, errors.New(errMsg))
 			}
-			return wrapOpenAIWSFallback("prewarm_error_event", errors.New(errMsg))
+			return "", wrapOpenAIWSFallback("prewarm_error_event", errors.New(errMsg))
 		}
 
 		if isOpenAIWSTerminalEvent(eventType) {
@@ -178,7 +181,7 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 		prewarmTerminalCount,
 		time.Since(prewarmStart).Milliseconds(),
 	)
-	return nil
+	return prewarmResponseID, nil
 }
 
 func payloadAsJSON(payload map[string]any) string {

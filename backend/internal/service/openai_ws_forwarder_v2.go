@@ -364,7 +364,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		}
 	}
 
-	if err := s.performOpenAIWSGeneratePrewarm(
+	prewarmResponseID, err := s.performOpenAIWSGeneratePrewarm(
 		ctx,
 		lease,
 		decision,
@@ -374,8 +374,14 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		account,
 		stateStore,
 		groupID,
-	); err != nil {
+	)
+	if err != nil {
 		return nil, err
+	}
+	if prewarmResponseID != "" {
+		if existingPrev, _ := payload["previous_response_id"].(string); strings.TrimSpace(existingPrev) == "" {
+			payload["previous_response_id"] = prewarmResponseID
+		}
 	}
 
 	if err := lease.WriteJSONWithContextTimeout(ctx, payload, s.openAIWSWriteTimeout()); err != nil {

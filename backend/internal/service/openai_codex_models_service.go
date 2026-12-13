@@ -375,6 +375,7 @@ type configuredCodexModelMessages struct {
 	TokenBudget            any             `json:"token_budget"`
 	GuardianV2             any             `json:"guardian_v2"`
 	PersistentInstructions json.RawMessage `json:"persistent_instructions,omitempty"`
+	PersistentTurnBudget   json.RawMessage `json:"persistent_turn_budget,omitempty"`
 	Tools                  json.RawMessage `json:"tools,omitempty"`
 	ConfirmationPolicies   json.RawMessage `json:"confirmation_policies,omitempty"`
 	Apps                   json.RawMessage `json:"apps,omitempty"`
@@ -438,6 +439,7 @@ type configuredCodexModelDescriptor struct {
 	SupportsReasoningSummaries        json.RawMessage                 `json:"supports_reasoning_summaries,omitempty"`
 	SupportsReasoningEffortUpdates    json.RawMessage                 `json:"supports_reasoning_effort_updates,omitempty"`
 	BaseInstructions                  string                          `json:"base_instructions,omitempty"`
+	CodeModeAllToolsSchema            json.RawMessage                 `json:"code_mode_all_tools_schema,omitempty"`
 	MultiAgentToolsInCodeMode         json.RawMessage                 `json:"multi_agent_tools_in_code_mode,omitempty"`
 	AllowOnlyCodexCloudOrchestrator   json.RawMessage                 `json:"allow_only_codex_cloud_agent_orchestrator,omitempty"`
 	AllowOnlyChatGPTWorkspaceExecutor json.RawMessage                 `json:"allow_only_chatgpt_workspace_executor,omitempty"`
@@ -727,7 +729,7 @@ func configuredCodexGPTReasoningLevels(modelID string) []configuredCodexReasonin
 			Description: "Maximum reasoning depth for complex tasks",
 		})
 	}
-	if isOpenAIGPT6AstraModel(modelID) || openai.IsGPT61SolModelSpelling(modelID) || normalized == "gpt-5.6-sol" || normalized == "gpt-5.6-terra" {
+	if isOpenAIGPT6AstraModel(modelID) || openai.IsGPT61SolModelSpelling(modelID) || normalized == "gpt-6-sol" || normalized == "gpt-5.6-sol" || normalized == "gpt-5.6-terra" {
 		levels = append(levels, configuredCodexReasoningLevel{
 			Effort:      "ultra",
 			Description: "Maximum reasoning with automatic task delegation",

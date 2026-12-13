@@ -133,7 +133,10 @@ func (s *OpenAIGatewayService) buildOpenAIWSHeadersWithTicket(
 		}
 		if account != nil && account.UsesOpenAICodexProtocol() {
 			for _, name := range [...]string{
+				"x-codex-cyber-access-program",
+				"x-codex-guardian",
 				"x-codex-parent-thread-id",
+				"x-codex-root-turn-id",
 				"x-openai-subagent",
 				"x-openai-memgen-request",
 				"x-responsesapi-include-timing-metrics",

@@ -231,12 +231,15 @@ func TestAntigravityGateway_TrajectoryACLRegistrationLabelsAndClientEvent(t *tes
 	require.Equal(t, []string{trajID}, ctrl.registeredID)
 	ctrl.mu.Unlock()
 
-	// Async recordClientEvent fires with account's stable InstanceUUID
+	// Async recordClientEvent fires with valid v1internal RecordClientEventRequest schema
 	select {
 	case ev := <-ctrl.eventCh:
-		require.Equal(t, resolveAntigravityAccountIdentity(account).InstanceUUID, ev.InstanceUUID)
-		require.Equal(t, "streamGenerateContent", ev.RPCMethod)
-		require.Equal(t, "RPC_SUCCESS", ev.EventType)
+		require.Equal(t, "ANTIGRAVITY", ev.IDEType)
+		require.NotNil(t, ev.Metric)
+		require.NotEmpty(t, ev.Metric.Timestamp)
+		require.Equal(t, resolveAntigravityAccountIdentity(account).InstanceUUID, ev.Metric.MetricMetadata["instance_uuid"])
+		require.Equal(t, "streamGenerateContent", ev.Metric.MetricMetadata["rpc_method"])
+		require.Equal(t, "ok", ev.Metric.MetricMetadata["status"])
 	case <-time.After(2 * time.Second):
 		t.Fatal("expected async recordClientEvent call")
 	}

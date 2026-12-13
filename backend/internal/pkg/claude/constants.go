@@ -18,17 +18,20 @@ const (
 	BetaTokenCounting            = "token-counting-2024-11-01"
 	BetaContext1M                = "context-1m-2025-08-07"
 	BetaFastMode                 = "fast-mode-2026-02-01"
-	// Legacy structured output compatibility; forwarded only when explicitly requested.
-	BetaStructuredOutputs = "structured-outputs-2025-11-13"
+	// Structured output compatibility; forwarded only when explicitly requested.
+	BetaStructuredOutputs         = "structured-outputs-2025-11-13"
+	BetaStructuredOutputs20251215 = "structured-outputs-2025-12-15"
 	// Tool-change compatibility tokens; never enabled without an explicit client request.
 	BetaMidConversationToolChanges = "mid-conversation-tool-changes-2026-07-01"
 	BetaInlineTools                = "inline-tools-2026-09-15"
 
-	// 新增（对齐官方 CLI 2.1.9x 以来的流量）
+	// 新增（对齐官方 CLI 2.1.9x ~ 2.1.346 的流量）
 	BetaPromptCachingScope          = "prompt-caching-scope-2026-01-05"
 	BetaEffort                      = "effort-2025-11-24"
 	BetaRedactThinking              = "redact-thinking-2026-02-12"
 	BetaContextManagement           = "context-management-2025-06-27"
+	BetaThinkingTokenCount          = "thinking-token-count-2026-05-13"
+	BetaAdvancedToolUse             = "advanced-tool-use-2025-11-20"
 	BetaThinkingBindingControls     = "thinking-binding-controls-2026-08-01"
 	BetaMidConversationOutputConfig = "mid-conversation-output-config-2026-07-01"
 	BetaPerTurnControl              = "per-turn-control-2026-07-01"
@@ -41,9 +44,10 @@ const (
 	// 仅用于 sanitize 的条件判断（strip-or-keep），禁止加入
 	// FullClaudeCodeMimicryBetas / DefaultBetaHeader / APIKeyBetaHeader /
 	// Bedrock 白名单：server-side fallback 会换模型、改计费，不能默认打开。
-	BetaServerSideFallback   = "server-side-fallback-2026-07-01"
-	BetaFallbackCredit       = "fallback-credit-2026-07-01"
-	BetaFallbackCreditLegacy = "fallback-credit-2026-06-01"
+	BetaServerSideFallback       = "server-side-fallback-2026-07-01"
+	BetaServerSideFallbackLegacy = "server-side-fallback-2026-06-01"
+	BetaFallbackCredit           = "fallback-credit-2026-07-01"
+	BetaFallbackCreditLegacy     = "fallback-credit-2026-06-01"
 )
 
 // DroppedBetas 是转发时需要从 anthropic-beta header 中移除的 beta token 列表。
@@ -51,7 +55,7 @@ const (
 var DroppedBetas = []string{}
 
 // DefaultBetaHeader Claude Code 客户端默认的 anthropic-beta header
-const DefaultBetaHeader = BetaClaudeCode + "," + BetaOAuth + "," + BetaInterleavedThinking + "," + BetaFineGrainedToolStreaming
+const DefaultBetaHeader = BetaClaudeCode + "," + BetaOAuth + "," + BetaInterleavedThinking + "," + BetaThinkingTokenCount + "," + BetaAdvancedToolUse
 
 // MessageBetaHeaderNoTools /v1/messages 在无工具时的 beta header
 //
@@ -69,13 +73,13 @@ const CountTokensBetaHeader = BetaClaudeCode + "," + BetaOAuth + "," + BetaInter
 
 // HaikuBetaHeader Haiku 模型在 OAuth 真实客户端透传路径上的默认 anthropic-beta header。
 // OAuth mimic 路径统一使用 FullClaudeCodeMimicryBetas。
-const HaikuBetaHeader = BetaOAuth + "," + BetaInterleavedThinking
+const HaikuBetaHeader = BetaOAuth + "," + BetaInterleavedThinking + "," + BetaContextManagement + "," + BetaClaudeCode + "," + BetaThinkingTokenCount + "," + BetaAdvancedToolUse + "," + BetaExtendedCacheTTL
 
 // APIKeyBetaHeader API-key 账号建议使用的 anthropic-beta header（不包含 oauth）
-const APIKeyBetaHeader = BetaClaudeCode + "," + BetaInterleavedThinking + "," + BetaFineGrainedToolStreaming
+const APIKeyBetaHeader = BetaClaudeCode + "," + BetaInterleavedThinking + "," + BetaThinkingTokenCount + "," + BetaAdvancedToolUse
 
 // APIKeyHaikuBetaHeader Haiku 模型在 API-key 账号下使用的 anthropic-beta header（不包含 oauth / claude-code）
-const APIKeyHaikuBetaHeader = BetaInterleavedThinking
+const APIKeyHaikuBetaHeader = BetaInterleavedThinking + "," + BetaThinkingTokenCount + "," + BetaAdvancedToolUse
 
 // DefaultCacheControlTTL 是网关代理为自己生成的 cache_control 块默认使用的 ttl。
 // 真实 Claude Code CLI 当前使用 "1h"，但本仓策略是"客户端透传 ttl 优先；
@@ -107,6 +111,8 @@ func FullClaudeCodeMimicryBetas() []string {
 		BetaPromptCachingScope,
 		BetaEffort,
 		BetaContextManagement,
+		BetaThinkingTokenCount,
+		BetaAdvancedToolUse,
 		BetaThinkingBindingControls,
 		BetaPerTurnControl,
 		BetaExtendedCacheTTL,

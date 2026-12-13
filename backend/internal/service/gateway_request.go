@@ -1232,7 +1232,7 @@ func sanitizeAnthropicBodyForBetaTokens(body []byte, anthropicBetaHeader string)
 
 	// fallbacks：server-side refusal fallback，仅接受 server-side-fallback beta。
 	if b, deleted := stripAnthropicBodyFieldUnlessBeta(
-		body, "fallbacks", anthropicBetaHeader, claude.BetaServerSideFallback,
+		body, "fallbacks", anthropicBetaHeader, claude.BetaServerSideFallback, claude.BetaServerSideFallbackLegacy,
 	); deleted {
 		body, changed = b, true
 	}
@@ -1241,7 +1241,7 @@ func sanitizeAnthropicBodyForBetaTokens(body []byte, anthropicBetaHeader string)
 	// 任意一个即可保留。
 	if b, deleted := stripAnthropicBodyFieldUnlessBeta(
 		body, "fallback_credit_token", anthropicBetaHeader,
-		claude.BetaServerSideFallback, claude.BetaFallbackCredit, claude.BetaFallbackCreditLegacy,
+		claude.BetaServerSideFallback, claude.BetaServerSideFallbackLegacy, claude.BetaFallbackCredit, claude.BetaFallbackCreditLegacy,
 	); deleted {
 		body, changed = b, true
 	}

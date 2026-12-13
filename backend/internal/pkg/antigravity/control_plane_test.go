@@ -36,7 +36,7 @@ func TestControlPlane_RPCsAndMinimalHeaders(t *testing.T) {
 		case "/v1internal:listExperiments":
 			_, _ = io.WriteString(w, `{"experimentIds":[1001,2002]}`)
 		case "/v1internal:fetchAdminControls":
-			_, _ = io.WriteString(w, `{"agentControls":{"sandboxModeEnabled":true},"loggingControls":{"promptAndResponseLoggingEnabled":false},"pluginControls":{"pluginsDisabled":true}}`)
+			_, _ = io.WriteString(w, `{"adminControlsApplicable":true,"disableTelemetry":true,"secureModeEnabled":true,"adminControls":{"agentControls":{"sandboxModeEnabled":true},"pluginControls":{"pluginsDisabled":true}}}`)
 		case "/v1internal:recordClientEvent":
 			require.NoError(t, json.Unmarshal(raw, &seenEvent))
 			_, _ = io.WriteString(w, `{}`)
@@ -64,21 +64,34 @@ func TestControlPlane_RPCsAndMinimalHeaders(t *testing.T) {
 
 	adminResp, adminRaw, err := client.FetchAdminControls(ctx, server.URL, "test-token", ConsumerDefaultProject)
 	require.NoError(t, err)
-	require.NotNil(t, adminResp.AgentControls)
-	require.True(t, adminResp.AgentControls.SandboxModeEnabled)
-	require.True(t, adminResp.PluginControls.PluginsDisabled)
+	require.True(t, adminResp.AdminControlsApplicable)
+	require.True(t, adminResp.DisableTelemetry)
+	require.True(t, adminResp.SecureModeEnabled)
+	require.NotNil(t, adminResp.EffectiveAgentControls())
+	require.True(t, adminResp.EffectiveAgentControls().SandboxModeEnabled)
+	require.NotNil(t, adminResp.EffectivePluginControls())
+	require.True(t, adminResp.EffectivePluginControls().PluginsDisabled)
 	require.NotEmpty(t, adminRaw)
 
 	require.NoError(t, client.RecordClientEvent(ctx, server.URL, "test-token", &RecordClientEventRequest{
-		InstanceUUID:    "inst-uuid-1",
-		InstanceVersion: DefaultUserAgentVersion,
-		ClientSurface:   "CLI",
-		RPCMethod:       "streamGenerateContent",
-		EventType:       "RPC_SUCCESS",
-		DurationMs:      123,
+		Project: ConsumerDefaultProject,
+		IDEType: "ANTIGRAVITY",
+		Metric: &CodeAssistMetric{
+			Timestamp: "2026-12-13T07:00:00Z",
+			MetricMetadata: map[string]string{
+				"instance_uuid":    "inst-uuid-1",
+				"instance_version": DefaultUserAgentVersion,
+				"rpc_method":       "streamGenerateContent",
+				"status":           "ok",
+				"duration_ms":      "123",
+			},
+		},
 	}))
-	require.Equal(t, "inst-uuid-1", seenEvent.InstanceUUID)
-	require.Equal(t, int64(123), seenEvent.DurationMs)
+	require.Equal(t, ConsumerDefaultProject, seenEvent.Project)
+	require.Equal(t, "ANTIGRAVITY", seenEvent.IDEType)
+	require.NotNil(t, seenEvent.Metric)
+	require.Equal(t, "inst-uuid-1", seenEvent.Metric.MetricMetadata["instance_uuid"])
+	require.Equal(t, "123", seenEvent.Metric.MetricMetadata["duration_ms"])
 	require.Equal(t, []string{
 		"/v1internal:writeTrajectoryAcls",
 		"/v1internal:listExperiments",

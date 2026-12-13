@@ -52,7 +52,8 @@ func TestSonnet55ToolsetDropsLegacyStreamingBeta(t *testing.T) {
 						got, set = svc.computeFinalAnthropicBeta("apikey", false, tc.model, requestHeaders, body, nil)
 					}
 					require.True(t, set)
-					require.Equal(t, !tc.wantDrop, containsBetaToken(got, claude.BetaFineGrainedToolStreaming))
+					wantLegacyStreamingBeta := tokens.clientBeta && !tc.wantDrop
+					require.Equal(t, wantLegacyStreamingBeta, containsBetaToken(got, claude.BetaFineGrainedToolStreaming))
 					if tokens.clientBeta {
 						require.True(t, containsBetaToken(got, claude.BetaContext1M))
 					}
