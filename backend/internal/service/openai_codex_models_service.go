@@ -385,6 +385,7 @@ type configuredCodexModelMessages struct {
 // emitted: unlike ordinary OpenAI /v1/models entries, the Codex manifest parser
 // requires them to be present.
 type configuredCodexModelDescriptor struct {
+	officialMetadata                  json.RawMessage
 	Slug                              string                          `json:"slug"`
 	DisplayName                       string                          `json:"display_name"`
 	Description                       string                          `json:"description"`
@@ -457,6 +458,7 @@ func parseConfiguredCodexModelDescriptor(metadata []byte) configuredCodexModelDe
 	if err := json.Unmarshal(metadata, &descriptor); err != nil {
 		panic(err)
 	}
+	descriptor.officialMetadata = metadata
 	return descriptor
 }
 
@@ -465,31 +467,44 @@ var (
 	configuredCodexGPT61TerraDescriptor = parseConfiguredCodexModelDescriptor(openai.CodexGPT61TerraMetadata)
 	configuredCodexGPT62SolDescriptor   = parseConfiguredCodexModelDescriptor(openai.CodexGPT62SolMetadata)
 	configuredCodexGPT62AstraDescriptor = parseConfiguredCodexModelDescriptor(openai.CodexGPT62AstraMetadata)
+	configuredCodexGPT63AstraDescriptor = parseConfiguredCodexModelDescriptor(openai.CodexGPT63AstraMetadata)
 )
 
 func newConfiguredCodexModelDescriptor(modelID string) configuredCodexModelDescriptor {
 	modelID = strings.TrimSpace(modelID)
+	if openai.GPT63ModelID(modelID) == "gpt-6.3-astra" {
+		descriptor := configuredCodexGPT63AstraDescriptor
+		descriptor.Slug = modelID
+		return descriptor
+	}
 	switch openai.GPT62ModelID(modelID) {
 	case "gpt-6.2-sol":
 		descriptor := configuredCodexGPT62SolDescriptor
 		descriptor.Slug = modelID
+		descriptor.Priority = 2
 		return descriptor
 	case "gpt-6.2-astra":
 		descriptor := configuredCodexGPT62AstraDescriptor
 		descriptor.Slug = modelID
+		descriptor.Priority = 3
 		return descriptor
 	}
 	if openai.IsGPT61TerraModelSpelling(modelID) {
+		// The Codex descriptor differs from the API model page: Codex offers
+		// low through ultra with a 500k default window. API requests keep none.
 		descriptor := configuredCodexGPT61TerraDescriptor
 		descriptor.Slug = modelID
+		descriptor.Priority = 4
 		return descriptor
 	}
 	if openai.IsGPT61SolModelSpelling(modelID) {
 		descriptor := configuredCodexGPT61SolDescriptor
 		descriptor.Slug = modelID
-		// Explicit upstream metadata still overrides this generated default.
+		// The October 12, 2026 Codex/Work default increased to 500k after
+		// the bundled official snapshot. Explicit upstream metadata still wins.
 		descriptor.ContextWindow = 500_000
-		descriptor.Priority = 3
+		// GPT-6.3 Astra, GPT-6.2 Sol/Astra, and GPT-6.1 Terra now occupy slots 1..4.
+		descriptor.Priority = 5
 		return descriptor
 	}
 	noReasoningLevel := "none"
@@ -2256,6 +2271,7 @@ func CodexModelsManifestETag(body []byte) string {
 }
 
 var apiKeyCodexModelsWithoutResponsesLite = map[string]struct{}{
+	"gpt-6.3-astra": {},
 	"gpt-6.2-sol":   {},
 	"gpt-6.2-astra": {},
 	"gpt-6.1-terra": {},
@@ -2296,6 +2312,8 @@ func adjustAPIKeyCodexModelsManifest(body []byte, account *Account) ([]byte, err
 		}
 		if isOpenAIGPT6AstraModel(target) {
 			target = "gpt-6-astra"
+		} else if base := openai.GPT63ModelID(target); base != "" {
+			target = base
 		}
 		if _, targeted := apiKeyCodexModelsWithoutResponsesLite[target]; !targeted {
 			continue
@@ -2612,7 +2630,16 @@ func completeAPIKeyCodexModelsManifestMetadata(body []byte, completeAll bool, ac
 			continue
 		}
 
+		capabilityModel := slug
+		if account != nil {
+			capabilityModel = account.GetMappedModel(slug)
+		}
 		descriptor := newConfiguredCodexModelDescriptor(slug)
+		// 别名按实际目标补齐模板，避免将 GPT-5.5 的默认提示词发给 Astra。
+		astra := openai.GPT63ModelID(capabilityModel) != ""
+		if capabilityModel != slug && (astra || openai.GPT63ModelID(slug) != "") {
+			descriptor.ModelMessages.InstructionsTemplate = codexInstructionsTemplateForModel(capabilityModel)
+		}
 		// A subscription descriptor alone cannot establish audio support for an API key.
 		descriptor.InputModalities = codexAudioInputModalities(descriptor.InputModalities, false)
 		descriptor.SupportsSearchTool = shouldForwardOpenAIResponsesViaRawChatCompletions(account)
@@ -2632,13 +2659,18 @@ func completeAPIKeyCodexModelsManifestMetadata(body []byte, completeAll bool, ac
 			return nil, fmt.Errorf("decode default model %q: %w", slug, err)
 		}
 
-		capabilityModel := slug
-		if account != nil {
-			capabilityModel = account.GetMappedModel(slug)
-		}
+		var declaredModalities []string
+		_ = json.Unmarshal(model["input_modalities"], &declaredModalities)
+		declaredModalities = normalizeCodexInputModalities(declaredModalities)
+
 		capabilities := accountCodexToolCapabilities(account, capabilityModel)
 		modelChanged := applyCodexToolCapabilities(model, capabilities, false)
 		if completeDescriptor {
+			if astra {
+				if err := clearLegacyAstraTemplate(model); err != nil {
+					return nil, fmt.Errorf("更新 %q 的旧版提示词失败: %w", slug, err)
+				}
+			}
 			merged, err := mergeMissingCodexModelFields(model, defaults)
 			if err != nil {
 				return nil, fmt.Errorf("complete model %q: %w", slug, err)
@@ -2646,7 +2678,17 @@ func completeAPIKeyCodexModelsManifestMetadata(body []byte, completeAll bool, ac
 			modelChanged = merged || modelChanged
 		}
 		if forceOfficialImage {
-			modalities, err := json.Marshal([]string{"text", "image"})
+			audioModalities := declaredModalities
+			if len(audioModalities) == 0 && account != nil {
+				if synced, ok := account.GetUpstreamModelMetadata(capabilityModel); ok {
+					audioModalities = synced.InputModalities
+				}
+			}
+			officialModalities := codexAudioInputModalities(
+				[]string{"text", "image"},
+				account != nil && accountCodexModelSupportsAudioInput(account, capabilityModel, audioModalities),
+			)
+			modalities, err := json.Marshal(officialModalities)
 			if err != nil {
 				return nil, fmt.Errorf("encode input modalities for model %q: %w", slug, err)
 			}
@@ -2693,6 +2735,28 @@ func completeAPIKeyCodexModelsManifestMetadata(body []byte, completeAll bool, ac
 		return nil, fmt.Errorf("encode JSON object: %w", err)
 	}
 	return completed, nil
+}
+
+// 只移除空模板或与旧默认值完全一致的模板，交给清单补全逻辑填入官方内容。
+func clearLegacyAstraTemplate(model map[string]json.RawMessage) error {
+	var messages map[string]json.RawMessage
+	if json.Unmarshal(model["model_messages"], &messages) != nil || messages == nil {
+		return nil
+	}
+	var template string
+	if json.Unmarshal(messages["instructions_template"], &template) != nil {
+		return nil
+	}
+	if template != "" && template != openai.CodexBaseInstructionsForModel("gpt-5.5") {
+		return nil
+	}
+	delete(messages, "instructions_template")
+	encoded, err := json.Marshal(messages)
+	if err != nil {
+		return err
+	}
+	model["model_messages"] = encoded
+	return nil
 }
 
 func mergeMissingCodexModelFields(current, defaults map[string]json.RawMessage) (bool, error) {
@@ -2862,4 +2926,43 @@ func buildCodexModelsManifestURL(endpoint string, appendModelsPath bool, clientV
 	query.Set("client_version", clientVersion)
 	requestURL.RawQuery = query.Encode()
 	return requestURL, nil
+}
+
+// MarshalJSON keeps fields added by the official client, including nested tool
+// instructions, while the generated descriptor still controls routing metadata.
+func (d configuredCodexModelDescriptor) MarshalJSON() ([]byte, error) {
+	type descriptor configuredCodexModelDescriptor
+	encoded, err := json.Marshal(descriptor(d))
+	if err != nil || len(d.officialMetadata) == 0 {
+		return encoded, err
+	}
+	var fields, official map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(d.officialMetadata, &official); err != nil {
+		return nil, err
+	}
+	for key, value := range official {
+		if _, exists := fields[key]; !exists {
+			fields[key] = value
+		}
+	}
+	var messages, officialMessages map[string]json.RawMessage
+	if err := json.Unmarshal(fields["model_messages"], &messages); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(official["model_messages"], &officialMessages); err != nil {
+		return nil, err
+	}
+	for key, value := range officialMessages {
+		if _, exists := messages[key]; !exists {
+			messages[key] = value
+		}
+	}
+	fields["model_messages"], err = json.Marshal(messages)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(fields)
 }

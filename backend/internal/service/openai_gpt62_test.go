@@ -166,7 +166,7 @@ func TestGPT62OfflineCodexCatalogAndAccountTiers(t *testing.T) {
 	for _, tc := range []struct {
 		model            string
 		window, priority int
-	}{{"gpt-6.2-sol", 500000, 1}, {"gpt-6.2-astra", 272000, 2}} {
+	}{{"gpt-6.2-sol", 500000, 2}, {"gpt-6.2-astra", 272000, 3}} {
 		var raw map[string]any
 		descriptor := newConfiguredCodexModelDescriptor(tc.model)
 		data, err := json.Marshal(descriptor)

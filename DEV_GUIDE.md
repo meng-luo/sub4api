@@ -53,7 +53,7 @@ npm install -g pnpm
 
 ### CI 要求
 
-- Go 版本必须是 **1.27.4**：workflow 使用 `go-version-file: backend/go.mod` 取版本，版本断言须同步为 `go1.27.4`。升级 Go 时要同时修改模块、CI 检查和三个 Dockerfile 的 Go 构建镜像（`Dockerfile` / `deploy/Dockerfile` 的 `ARG GOLANG_IMAGE`、`backend/Dockerfile` 的 `FROM golang:`），避免构建环境与模块要求不一致。
+- Go 版本必须是 **1.27.5**：workflow 使用 `go-version-file: backend/go.mod` 取版本，版本断言须同步为 `go1.27.5`。升级 Go 时要同时修改模块、CI 检查和三个 Dockerfile 的 Go 构建镜像（`Dockerfile` / `deploy/Dockerfile` 的 `ARG GOLANG_IMAGE`、`backend/Dockerfile` 的 `FROM golang:`），避免构建环境与模块要求不一致。
 - 前端使用 `pnpm install --frozen-lockfile`，必须提交 `pnpm-lock.yaml`
 
 ### 本地测试命令
