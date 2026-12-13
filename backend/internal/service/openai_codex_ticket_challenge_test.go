@@ -309,3 +309,56 @@ func TestCodexTicketGPT62GroupKeepsModelTicketsSeparate(t *testing.T) {
 		})
 	}
 }
+
+func TestCodexTicketGPT63AstraHarvestAndExactVerification(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("matching gpt-6.3-astra output issues and injects ticket", func(t *testing.T) {
+		output, expected := referenceSampleText(t, modelTraceGPT63Astra)
+		upstream := &codexTicketFuncUpstream{do: func(req *http.Request) (*http.Response, error) {
+			body, err := io.ReadAll(req.Body)
+			require.NoError(t, err)
+			require.Equal(t, modelTraceGPT63Astra, gjson.GetBytes(body, "model").String())
+			response := challengeHarvestResponse(t, output)
+			response.Header.Set(openAICodexTurnStateHeader, "astra-63-state")
+			return response, nil
+		}}
+		svc, account, _ := challengeHarvestService(t, upstream)
+		svc.cfg.Gateway.OpenAICodexTicket.FailClosed = true
+		require.True(t, svc.codexTicketSupportedModel(modelTraceGPT63Astra))
+
+		result, err := svc.runCodexTicketAttemptWithChallengeGenerator(ctx, account, modelTraceGPT63Astra, "manual", func() (ModelTraceChallenge, error) {
+			return ModelTraceChallenge{Prompt: "6.3 astra challenge", ExpectedCount: expected}, nil
+		})
+		require.NoError(t, err)
+		require.Equal(t, "success", result.Outcome)
+		require.Equal(t, modelTraceGPT63Astra, result.FingerprintPredictedModel)
+		require.Equal(t, modelTraceGPT62Commit, result.FingerprintCommit)
+		require.Equal(t, modelTraceGPT62Commit, svc.lookupOpenAICodexTicket(account, modelTraceGPT63Astra).FingerprintCommit)
+
+		headers := http.Header{}
+		require.NoError(t, svc.applyOpenAICodexTicket(ctx, account, modelTraceGPT63Astra, headers))
+		require.Equal(t, "astra-63-state", headers.Get(openAICodexTurnStateHeader))
+	})
+
+	t.Run("degraded gpt-6.2-astra output is rejected for gpt-6.3-astra ticket", func(t *testing.T) {
+		output, expected := referenceSampleText(t, modelTraceGPT62Astra)
+		upstream := &codexTicketFuncUpstream{do: func(req *http.Request) (*http.Response, error) {
+			response := challengeHarvestResponse(t, output)
+			response.Header.Set(openAICodexTurnStateHeader, "degraded-state")
+			return response, nil
+		}}
+		svc, account, _ := challengeHarvestService(t, upstream)
+		svc.cfg.Gateway.OpenAICodexTicket.FailClosed = true
+
+		result, err := svc.runCodexTicketAttemptWithChallengeGenerator(ctx, account, modelTraceGPT63Astra, "manual", func() (ModelTraceChallenge, error) {
+			return ModelTraceChallenge{Prompt: "6.3 astra degraded challenge", ExpectedCount: expected}, nil
+		})
+		require.NoError(t, err)
+		require.Equal(t, "miss", result.Outcome)
+		require.Equal(t, "fingerprint_mismatch", result.ReasonCode)
+		require.Equal(t, modelTraceGPT62Astra, result.FingerprintPredictedModel)
+		require.Equal(t, modelTraceGPT62Commit, result.FingerprintCommit)
+		require.Nil(t, svc.lookupOpenAICodexTicket(account, modelTraceGPT63Astra))
+	})
+}

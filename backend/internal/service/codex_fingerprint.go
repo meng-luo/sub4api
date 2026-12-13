@@ -14,14 +14,15 @@ import (
 )
 
 const modelTraceFallbackCommit = "55a2e4a55170423b484d701e9a82ab62b268c811"
-const modelTraceGPT62Commit = "70159b7536a2ceb55c478c8c9472da81d3627e59"
+const modelTraceGPT62Commit = "dbd87fdc57e20a7f4409e54f24009154968ee680"
 const modelTraceDimension = 355
 
 //go:embed modeltrace_unified_bank.json
 var embeddedModelTraceBank []byte
 
 // Scoring fields from Ikaleio/lm-detector's data/unified_bank.json at
-// modelTraceGPT62Commit. Keep all competing classes for top-1 classification.
+// modelTraceGPT62Commit (covering GPT-6.2 Sol/Astra and GPT-6.3 Astra).
+// Keep all competing classes for top-1 classification.
 //
 //go:embed modeltrace_gpt62_bank.json
 var embeddedModelTraceGPT62Bank []byte
@@ -29,6 +30,7 @@ var embeddedModelTraceGPT62Bank []byte
 const (
 	modelTraceGPT62Astra = "gpt-6.2-astra"
 	modelTraceGPT62Sol   = "gpt-6.2-sol"
+	modelTraceGPT63Astra = "gpt-6.3-astra"
 )
 
 var modelTraceNumbers = regexp.MustCompile(`[0-9]+`)
@@ -83,8 +85,9 @@ var modelTraceGPT62Bank = sync.OnceValues(func() (*modelTraceVersion, error) {
 		return nil, err
 	}
 	if bank.fingerprintModel(modelTraceGPT62Sol) != modelTraceGPT62Sol ||
-		bank.fingerprintModel(modelTraceGPT62Astra) != modelTraceGPT62Astra {
-		return nil, errors.New("missing GPT-6.2 fingerprint classes")
+		bank.fingerprintModel(modelTraceGPT62Astra) != modelTraceGPT62Astra ||
+		bank.fingerprintModel(modelTraceGPT63Astra) != modelTraceGPT63Astra {
+		return nil, errors.New("missing GPT-6.2/6.3 fingerprint classes")
 	}
 	return &modelTraceVersion{bank: bank, commit: modelTraceGPT62Commit}, nil
 })
@@ -212,6 +215,10 @@ func isModelTraceGPT62Group(model string) bool {
 	return model == modelTraceGPT62Sol || model == modelTraceGPT62Astra
 }
 
+func usesModelTracePinnedGPT6Bank(model string) bool {
+	return isModelTraceGPT62Group(model) || model == modelTraceGPT63Astra
+}
+
 // ModelTraceDiagnosticModels includes models verified through a shared class.
 func ModelTraceDiagnosticModels() ([]string, error) {
 	snapshot, err := currentModelTraceBank()
@@ -233,7 +240,7 @@ func ModelTraceDiagnosticModels() ([]string, error) {
 	if _, err := modelTraceGPT62Bank(); err != nil {
 		return nil, err
 	}
-	for _, model := range []string{modelTraceGPT62Sol, modelTraceGPT62Astra} {
+	for _, model := range []string{modelTraceGPT62Sol, modelTraceGPT62Astra, modelTraceGPT63Astra} {
 		if !known[model] {
 			models = append(models, model)
 		}
@@ -456,7 +463,7 @@ func modelTracePredictSnapshot(text string, expectedCount int) (ModelTracePredic
 
 // Use the same snapshot for classification, group matching and provenance.
 func modelTracePredictForModel(model, text string, expectedCount int) (ModelTracePrediction, *modelTraceVersion, error) {
-	if !isModelTraceGPT62Group(model) {
+	if !usesModelTracePinnedGPT6Bank(model) {
 		return modelTracePredictSnapshot(text, expectedCount)
 	}
 	snapshot, err := modelTraceGPT62Bank()

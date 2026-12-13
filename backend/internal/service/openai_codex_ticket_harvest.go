@@ -181,7 +181,7 @@ func (s *OpenAIGatewayService) runCodexTicketAttemptWithChallengeGenerator(ctx c
 	a := &result.CodexTicketAttempt
 	a.AccountID, a.Model, a.Trigger = account.ID, model, trigger
 	a.VerificationMethod, a.FingerprintCommit = "modeltrace_v1", ModelTraceBankCommit()
-	if isModelTraceGPT62Group(model) {
+	if usesModelTracePinnedGPT6Bank(model) {
 		a.FingerprintCommit = modelTraceGPT62Commit
 	}
 	defer func() {
