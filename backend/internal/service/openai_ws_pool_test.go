@@ -2679,3 +2679,54 @@ func TestOpenAIWSConnPool_SnapshotTransportMetrics(t *testing.T) {
 	require.Equal(t, int64(2), snapshot.ProxyClientCacheMisses)
 	require.InDelta(t, 1.0/3.0, snapshot.TransportReuseRatio, 0.0001)
 }
+
+func TestOpenAIWSConnPool_AcquireIsolatesCodexExcludeHeaders(t *testing.T) {
+	require.True(t, openaiAllowedHeaders["x-codex-exclude"])
+	require.True(t, openaiAllowedHeaders["x-codex-exclude-stream-fields"])
+	require.True(t, openaiPassthroughAllowedHeaders["x-codex-exclude"])
+	require.True(t, openaiPassthroughAllowedHeaders["x-codex-exclude-stream-fields"])
+
+	cfg := &config.Config{}
+	cfg.Gateway.OpenAIWS.MaxConnsPerAccount = 2
+	cfg.Gateway.OpenAIWS.MinIdlePerAccount = 0
+	cfg.Gateway.OpenAIWS.MaxIdlePerAccount = 2
+
+	pool := newOpenAIWSConnPool(cfg)
+	dialer := &openAIWSCountingDialer{}
+	pool.setClientDialerForTest(dialer)
+
+	account := &Account{ID: 141, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	plainLease, err := pool.Acquire(context.Background(), openAIWSAcquireRequest{
+		Account: account,
+		WSURL:   "wss://chatgpt.com/backend-api/codex/responses",
+	})
+	require.NoError(t, err)
+	plainConnID := plainLease.ConnID()
+	plainLease.Release()
+
+	excludeHeaders := http.Header{
+		"X-Codex-Exclude":               {"tools,usage.attribution"},
+		"X-Codex-Exclude-Stream-Fields": {"delta.sequence_number,reasoning.added.encrypted_content"},
+	}
+	excludeLease, err := pool.Acquire(context.Background(), openAIWSAcquireRequest{
+		Account: account,
+		WSURL:   "wss://chatgpt.com/backend-api/codex/responses",
+		Headers: excludeHeaders,
+	})
+	require.NoError(t, err)
+	require.False(t, excludeLease.Reused())
+	require.NotEqual(t, plainConnID, excludeLease.ConnID())
+	excludeConnID := excludeLease.ConnID()
+	excludeLease.Release()
+
+	reusedExcludeLease, err := pool.Acquire(context.Background(), openAIWSAcquireRequest{
+		Account: account,
+		WSURL:   "wss://chatgpt.com/backend-api/codex/responses",
+		Headers: excludeHeaders.Clone(),
+	})
+	require.NoError(t, err)
+	require.True(t, reusedExcludeLease.Reused())
+	require.Equal(t, excludeConnID, reusedExcludeLease.ConnID())
+	reusedExcludeLease.Release()
+	require.Equal(t, 2, dialer.DialCount())
+}

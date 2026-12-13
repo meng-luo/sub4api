@@ -101,7 +101,7 @@ func TestAntigravityAccountIdentity_PerAccountStableAndIsolated(t *testing.T) {
 	}
 	uaWin := antigravity.GetUserAgentForContext(withAntigravityAccountContext(context.Background(), acctWinPrivate))
 	require.Equal(t,
-		"antigravity/cli/1.5.26 (aidev_client; os_type=windows; arch=amd64; cl=1038183979; auth_method=consumer; datacollection_opt_in=false)",
+		"antigravity/cli/1.5.30 (aidev_client; os_type=windows; arch=amd64; cl=1042669935; auth_method=consumer; datacollection_opt_in=false)",
 		uaWin,
 	)
 }

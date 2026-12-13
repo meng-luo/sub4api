@@ -59,8 +59,8 @@ const (
 	openAICompactSessionSeedKey        = "openai_compact_session_seed"
 	openAIUpstreamEndpointContextKey   = "openai_actual_upstream_endpoint"
 	// codexCLIVersion 是网关声明的内置兜底版本，供 User-Agent 和 version 头使用。
-	// 此版本应覆盖内置模型的最低版本要求，例如 gpt-6.2-astra 要求 0.166.0。
-	codexCLIVersion = "0.174.0"
+	// 此版本应覆盖内置模型的最低版本要求，例如 gpt-6.3-astra 要求 0.177.x。
+	codexCLIVersion = "0.177.4"
 	// Codex 限额快照仅用于后台展示/诊断，不需要每个成功请求都立即落库。
 	openAICodexSnapshotPersistMinInterval = 30 * time.Second
 	// 配额自动暂停时，超过该时长仍未刷新的 used% 快照视为陈旧，不再据此暂停账号。
@@ -86,36 +86,40 @@ var openaiAllowedHeaders = map[string]bool{
 	"session-id":              true,
 	"thread-id":               true,
 	"thread_id":               true,
-	"x-client-request-id":     true,
-	"x-codex-beta-features":   true,
-	"x-codex-installation-id": true,
-	"x-codex-turn-state":      true,
-	"x-codex-turn-metadata":   true,
-	"x-codex-window-id":       true,
-	responsesLiteHeaderKey:    true,
+	"x-client-request-id":           true,
+	"x-codex-beta-features":         true,
+	"x-codex-exclude":               true,
+	"x-codex-exclude-stream-fields": true,
+	"x-codex-installation-id":       true,
+	"x-codex-turn-state":            true,
+	"x-codex-turn-metadata":         true,
+	"x-codex-window-id":             true,
+	responsesLiteHeaderKey:          true,
 }
 
 // OpenAI passthrough allowed headers whitelist.
 // 透传模式下仅放行这些低风险请求头，避免将非标准/环境噪声头传给上游触发风控。
 var openaiPassthroughAllowedHeaders = map[string]bool{
-	"accept":                  true,
-	"accept-language":         true,
-	"content-type":            true,
-	"conversation_id":         true,
-	"openai-beta":             true,
-	"user-agent":              true,
-	"originator":              true,
-	"session_id":              true,
-	"session-id":              true,
-	"thread-id":               true,
-	"thread_id":               true,
-	"x-client-request-id":     true,
-	"x-codex-beta-features":   true,
-	"x-codex-installation-id": true,
-	"x-codex-turn-state":      true,
-	"x-codex-turn-metadata":   true,
-	"x-codex-window-id":       true,
-	responsesLiteHeaderKey:    true,
+	"accept":                        true,
+	"accept-language":               true,
+	"content-type":                  true,
+	"conversation_id":               true,
+	"openai-beta":                   true,
+	"user-agent":                    true,
+	"originator":                    true,
+	"session_id":                    true,
+	"session-id":                    true,
+	"thread-id":                     true,
+	"thread_id":                     true,
+	"x-client-request-id":           true,
+	"x-codex-beta-features":         true,
+	"x-codex-exclude":               true,
+	"x-codex-exclude-stream-fields": true,
+	"x-codex-installation-id":       true,
+	"x-codex-turn-state":            true,
+	"x-codex-turn-metadata":         true,
+	"x-codex-window-id":             true,
+	responsesLiteHeaderKey:          true,
 }
 
 // codex_cli_only 拒绝时记录的请求头白名单（仅用于诊断日志，不参与上游透传）

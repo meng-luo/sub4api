@@ -132,7 +132,14 @@ func (s *OpenAIGatewayService) buildOpenAIWSHeadersWithTicket(
 			}
 		}
 		if account != nil && account.UsesOpenAICodexProtocol() {
-			for _, name := range [...]string{"x-codex-parent-thread-id", "x-openai-subagent", "x-openai-memgen-request", "x-responsesapi-include-timing-metrics"} {
+			for _, name := range [...]string{
+				"x-codex-parent-thread-id",
+				"x-openai-subagent",
+				"x-openai-memgen-request",
+				"x-responsesapi-include-timing-metrics",
+				"x-codex-exclude",
+				"x-codex-exclude-stream-fields",
+			} {
 				if value := strings.TrimSpace(c.Request.Header.Get(name)); value != "" {
 					headers.Set(name, value)
 				}

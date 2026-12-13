@@ -34,11 +34,11 @@ const (
 	AntigravityUserAgentVersionEnv = "ANTIGRAVITY_USER_AGENT_VERSION"
 
 	// DefaultUserAgentVersion 是未通过环境变量或后台设置覆盖时使用的默认版本号（对齐 agy CLI 实测版本）。
-	DefaultUserAgentVersion = "1.5.26"
+	DefaultUserAgentVersion = "1.5.30"
 
 	// DefaultUserAgentCL / OSType / Arch / AuthMethod 对齐 agy CLI 实测 User-Agent 结构：
 	// antigravity/cli/<version> (aidev_client; os_type=<os>; arch=<arch>; cl=<CL>; auth_method=<method>)
-	DefaultUserAgentCL         = "1038183979"
+	DefaultUserAgentCL         = "1042669935"
 	DefaultUserAgentOSType     = "darwin"
 	DefaultUserAgentArch       = "arm64"
 	DefaultUserAgentAuthMethod = "consumer"

@@ -213,8 +213,8 @@ func TestForward_PerTurnControlMessageOutputConfig(t *testing.T) {
 				require.NotNil(t, upstream.lastReq)
 
 				beta := getHeaderRaw(upstream.lastReq.Header, "anthropic-beta")
-				require.Equal(t, withBeta && mode != "oauth_mimic", anthropicBetaTokensContains(beta, perTurnBeta))
 				wantControl := withBeta || mode == "oauth_mimic"
+				require.Equal(t, wantControl, anthropicBetaTokensContains(beta, perTurnBeta))
 				messages := gjson.GetBytes(upstream.lastBody, "messages").Array()
 				if wantControl {
 					require.Len(t, messages, 4)
