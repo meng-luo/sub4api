@@ -19,6 +19,7 @@ import (
 	"github.com/MACOS-DO/sub4api/internal/pkg/ip"
 	"github.com/MACOS-DO/sub4api/internal/pkg/logger"
 	"github.com/MACOS-DO/sub4api/internal/pkg/openai"
+	"github.com/MACOS-DO/sub4api/internal/pkg/openaivideo"
 	"github.com/MACOS-DO/sub4api/internal/platform/liveattestation"
 	"github.com/MACOS-DO/sub4api/internal/util/responseheaders"
 	"github.com/cespare/xxhash/v2"
@@ -58,8 +59,11 @@ const (
 	openAIWSRetryJitterRatioDefault    = 0.2
 	openAICompactSessionSeedKey        = "openai_compact_session_seed"
 	openAIUpstreamEndpointContextKey   = "openai_actual_upstream_endpoint"
-	// codexCLIVersion 是网关声明的内置兜底版本，供 User-Agent 和 version 头使用。
-	// 此版本应覆盖内置模型的最低版本要求，例如 gpt-6.3-astra 要求 0.177.x。
+	// codexCLIVersion 是网关对上游声明的 Codex 客户端版本，同时供 codexCLIUserAgent
+	// 与 version 头使用。上游 /backend-api/codex 会按客户端身份进行风控分层，
+	// 陈旧版本可能被优先丢弃（HTTP 200 + 流内 server_is_overloaded）；非官方客户端配不出
+	// 官方身份时整体回退到本常量，因此它必须跟随官方 CLI 的当前发布版本，
+	// 落后多个版本会让这些请求稳定落在被优先丢弃的一侧。
 	codexCLIVersion = "0.177.4"
 	// Codex 限额快照仅用于后台展示/诊断，不需要每个成功请求都立即落库。
 	openAICodexSnapshotPersistMinInterval = 30 * time.Second
@@ -264,6 +268,14 @@ type OpenAIUsage struct {
 	CacheReadInputTokens        int `json:"cache_read_input_tokens,omitempty"`
 	ImageOutputTokens           int `json:"image_output_tokens,omitempty"`
 
+	// Per-turn service-tier metadata for multi-turn loops (e.g. server-side video_read)
+	// so each turn is priced using its own credential-resolved tier.
+	RequestedServiceTier  string `json:"-"`
+	ObservedServiceTier   string `json:"-"`
+	HasTurnServiceTier    bool   `json:"-"`
+	BillingServiceTier    string `json:"-"`
+	HasBillingServiceTier bool   `json:"-"`
+
 	cacheCreationInputTokensPresent bool
 }
 
@@ -274,7 +286,11 @@ type OpenAIForwardResult struct {
 	// UpstreamHeaders 是直接上游的响应头，用于按账户配置解析上游请求标识。
 	UpstreamHeaders http.Header
 	Usage           OpenAIUsage
-	Model           string // 原始模型（用于响应和日志显示）
+	// TurnUsages preserves per-turn usage slices for server-side multi-turn loops
+	// (such as video_read) so context-tier pricing evaluates each turn individually
+	// while Usage retains the client-facing aggregate totals.
+	TurnUsages []OpenAIUsage
+	Model      string // 原始模型（用于响应和日志显示）
 	// BillingModel is the model used for cost calculation.
 	// When non-empty, CalculateCost uses this instead of Model.
 	// This is set by the Anthropic Messages conversion path where
@@ -521,6 +537,7 @@ type OpenAIGatewayService struct {
 	openaiProxyStreamCircuitOnce   sync.Once
 	openaiWSPassthroughDialerOnce  sync.Once
 	openaiModelTransientOnce       sync.Once
+	openaiVideoStoreOnce           sync.Once
 	agentIdentityTaskMu            sync.Mutex
 	openaiWSPool                   *openAIWSConnPool
 	openaiWSStateStore             OpenAIWSStateStore
@@ -529,6 +546,8 @@ type OpenAIGatewayService struct {
 	openaiWSSessionPreemptions     openAIWSSessionPreemptRegistry
 	openaiAccountStats             *openAIAccountRuntimeStats
 	openaiModelTransient           *openAIAccountModelTransientState
+	openaiVideoStore               *openaivideo.Store
+	openaiVideoOptInCache          openAIVideoGroupOptInCache
 	openaiProxyStreamCircuit       *openAIProxyStreamCircuit
 	openaiProxyStreamFailOpenLogAt atomic.Int64
 
@@ -803,6 +822,9 @@ func (s *OpenAIGatewayService) CloseOpenAIWSPool() {
 	s.openaiCompatAnthropicDigestSessions.Close()
 	if s.openaiWSPool != nil {
 		s.openaiWSPool.Close()
+	}
+	if store := s.VideoStore(); store != nil {
+		store.Stop()
 	}
 }
 
