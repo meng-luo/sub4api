@@ -42,7 +42,7 @@ const (
 
 	mcpProtocolVersion = "2025-06-18"
 	mcpClientName      = "codex-mcp-client"
-	mcpClientVersion   = "0.177.4"
+	mcpClientVersion   = "0.178.0"
 	productSKU         = "codex"
 	originator         = "codex_cli_rs"
 

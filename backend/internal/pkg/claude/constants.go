@@ -25,7 +25,7 @@ const (
 	BetaMidConversationToolChanges = "mid-conversation-tool-changes-2026-07-01"
 	BetaInlineTools                = "inline-tools-2026-09-15"
 
-	// 新增（对齐官方 CLI 2.1.9x ~ 2.1.346 的流量）
+	// 新增（对齐官方 CLI 2.1.9x ~ 2.1.351 的流量）
 	BetaPromptCachingScope          = "prompt-caching-scope-2026-01-05"
 	BetaEffort                      = "effort-2025-11-24"
 	BetaRedactThinking              = "redact-thinking-2026-02-12"
@@ -92,7 +92,7 @@ const DefaultCacheControlTTL = "5m"
 //
 // ⚠️ 读取实际生效的版本号请用 CLIVersion()，它会叠加 SUB2API_CLAUDE_CLI_VERSION 覆盖。
 // 直接引用本常量只在"表达内置基线"时才正确（例如覆盖值的下限校验）。
-const CLICurrentVersion = "2.1.346"
+const CLICurrentVersion = "2.1.351"
 
 // FullClaudeCodeMimicryBetas 返回最"像"真实 Claude Code CLI 的完整 beta 列表，
 // 用于 OAuth 账号伪装成 Claude Code 时使用。

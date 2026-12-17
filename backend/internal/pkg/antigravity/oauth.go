@@ -34,11 +34,11 @@ const (
 	AntigravityUserAgentVersionEnv = "ANTIGRAVITY_USER_AGENT_VERSION"
 
 	// DefaultUserAgentVersion 是未通过环境变量或后台设置覆盖时使用的默认版本号（对齐 agy CLI 实测版本）。
-	DefaultUserAgentVersion = "1.5.30"
+	DefaultUserAgentVersion = "1.6.0"
 
 	// DefaultUserAgentCL / OSType / Arch / AuthMethod 对齐 agy CLI 实测 User-Agent 结构：
 	// antigravity/cli/<version> (aidev_client; os_type=<os>; arch=<arch>; cl=<CL>; auth_method=<method>)
-	DefaultUserAgentCL         = "1042669935"
+	DefaultUserAgentCL         = "1046865824"
 	DefaultUserAgentOSType     = "darwin"
 	DefaultUserAgentArch       = "arm64"
 	DefaultUserAgentAuthMethod = "consumer"
@@ -49,7 +49,7 @@ const (
 	// 固定的 redirect_uri（用户需手动复制 code）
 	RedirectURI = "http://localhost:8085/callback"
 
-	// OAuth scopes (aligned with agy CLI 1.5.26+/1.5.30)
+	// OAuth scopes (aligned with agy CLI 1.6.0)
 	Scopes = "https://www.googleapis.com/auth/cloud-platform " +
 		"https://www.googleapis.com/auth/userinfo.email " +
 		"https://www.googleapis.com/auth/userinfo.profile " +
@@ -134,12 +134,13 @@ func GetUserAgentVersionForContext(ctx context.Context) string {
 // UserAgentProfile 描述单账号或单请求维度的 agy CLI User-Agent 参数。
 // 为空的字段会自动回退到默认值。
 type UserAgentProfile struct {
-	Version              string
-	OSType               string
-	Arch                 string
-	CL                   string
-	AuthMethod           string
-	DataCollectionOptOut bool // 对应 agy codeassistclient.userAgent 的 datacollection_opt_in=false
+	Version                string
+	OSType                 string
+	Arch                   string
+	CL                     string
+	AuthMethod             string
+	DataCollectionOptOut   bool // 对应 agy codeassistclient.userAgent 的 datacollection_opt_in=false
+	TelemetryForceDisabled bool // 对应 agy 1.6.0 codeassistclient.userAgent 的 telemetry_force_disabled=true
 }
 
 type userAgentProfileContextKey struct{}
@@ -183,6 +184,9 @@ func BuildUserAgentWithProfile(version string, profile UserAgentProfile) string 
 	}
 	if profile.DataCollectionOptOut {
 		parts = append(parts, "datacollection_opt_in=false")
+	}
+	if profile.TelemetryForceDisabled {
+		parts = append(parts, "telemetry_force_disabled=true")
 	}
 	return fmt.Sprintf("antigravity/cli/%s (%s)", ver, strings.Join(parts, "; "))
 }

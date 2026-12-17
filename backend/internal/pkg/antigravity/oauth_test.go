@@ -16,26 +16,26 @@ import (
 )
 
 func TestBuildUserAgentUsesCLIClientFamily(t *testing.T) {
-	want := "antigravity/cli/1.5.30 (aidev_client; os_type=darwin; arch=arm64; cl=1042669935; auth_method=consumer)"
-	if got := BuildUserAgent(" 1.5.30 "); got != want {
+	want := "antigravity/cli/1.6.0 (aidev_client; os_type=darwin; arch=arm64; cl=1046865824; auth_method=consumer)"
+	if got := BuildUserAgent(" 1.6.0 "); got != want {
 		t.Fatalf("CLI client family must be sent with the configured version: got %q, want %q", got, want)
 	}
 }
 
 func TestBuildUserAgentValidatesCustomVersion(t *testing.T) {
 	previous := defaultUserAgentVersion
-	defaultUserAgentVersion = "1.5.30"
+	defaultUserAgentVersion = "1.6.0"
 	t.Cleanup(func() { defaultUserAgentVersion = previous })
-	const suffix = " (aidev_client; os_type=darwin; arch=arm64; cl=1042669935; auth_method=consumer)"
+	const suffix = " (aidev_client; os_type=darwin; arch=arm64; cl=1046865824; auth_method=consumer)"
 	for _, tc := range []struct {
 		version string
 		want    string
 	}{
 		{version: " 3.4.5 ", want: "antigravity/cli/3.4.5" + suffix},
-		{version: "", want: "antigravity/cli/1.5.30" + suffix},
-		{version: "hub/3.4.5", want: "antigravity/cli/1.5.30" + suffix},
-		{version: "3.4", want: "antigravity/cli/1.5.30" + suffix},
-		{version: "3.4.5\r\nInjected: header", want: "antigravity/cli/1.5.30" + suffix},
+		{version: "", want: "antigravity/cli/1.6.0" + suffix},
+		{version: "hub/3.4.5", want: "antigravity/cli/1.6.0" + suffix},
+		{version: "3.4", want: "antigravity/cli/1.6.0" + suffix},
+		{version: "3.4.5\r\nInjected: header", want: "antigravity/cli/1.6.0" + suffix},
 	} {
 		t.Run(tc.version, func(t *testing.T) {
 			if got := BuildUserAgent(tc.version); got != tc.want {
@@ -62,29 +62,29 @@ func withTestUserAgentVersionResolver(t *testing.T) {
 func TestGetUserAgentForContextPreservesVersionOverride(t *testing.T) {
 	withTestUserAgentVersionResolver(t)
 	previous := defaultUserAgentVersion
-	defaultUserAgentVersion = "1.5.30"
+	defaultUserAgentVersion = "1.6.0"
 	t.Cleanup(func() { defaultUserAgentVersion = previous })
-	const suffix = " (aidev_client; os_type=darwin; arch=arm64; cl=1042669935; auth_method=consumer)"
+	const suffix = " (aidev_client; os_type=darwin; arch=arm64; cl=1046865824; auth_method=consumer)"
 	for _, tc := range []struct {
 		version string
 		want    string
 	}{
 		{version: " 3.4.5 ", want: "antigravity/cli/3.4.5" + suffix},
-		{version: "invalid", want: "antigravity/cli/1.5.30" + suffix},
+		{version: "invalid", want: "antigravity/cli/1.6.0" + suffix},
 	} {
 		ctx := context.WithValue(context.Background(), userAgentVersionTestContextKey{}, tc.version)
 		if got := GetUserAgentForContext(ctx); got != tc.want {
 			t.Fatalf("context version override must use CLI family: got %q, want %q", got, tc.want)
 		}
 	}
-	if got := GetUserAgentForContext(nil); got != "antigravity/cli/1.5.30"+suffix {
+	if got := GetUserAgentForContext(nil); got != "antigravity/cli/1.6.0"+suffix {
 		t.Fatalf("nil context must keep the default CLI user agent: %q", got)
 	}
 }
 
 func TestGetUserAgentEnvironmentOverride(t *testing.T) {
 	const expectedVersionEnv = "SUB2API_TEST_EXPECTED_ANTIGRAVITY_VERSION"
-	const suffix = " (aidev_client; os_type=darwin; arch=arm64; cl=1042669935; auth_method=consumer)"
+	const suffix = " (aidev_client; os_type=darwin; arch=arm64; cl=1046865824; auth_method=consumer)"
 	if expected := os.Getenv(expectedVersionEnv); expected != "" {
 		if got := GetDefaultUserAgentVersion(); got != expected {
 			t.Fatalf("environment version must be loaded during initialization: got %q, want %q", got, expected)
@@ -99,7 +99,7 @@ func TestGetUserAgentEnvironmentOverride(t *testing.T) {
 		want    string
 	}{
 		{version: " 3.4.5 ", want: "3.4.5"},
-		{version: "invalid", want: "1.5.30"},
+		{version: "invalid", want: "1.6.0"},
 	} {
 		t.Run(tc.version, func(t *testing.T) {
 			binary, err := os.Executable()
@@ -800,10 +800,10 @@ func TestConstants_值正确(t *testing.T) {
 	if RedirectURI != "http://localhost:8085/callback" {
 		t.Errorf("RedirectURI 不匹配: got %s", RedirectURI)
 	}
-	if DefaultUserAgentVersion != "1.5.30" {
+	if DefaultUserAgentVersion != "1.6.0" {
 		t.Errorf("default CLI version must match the verified agy release: got %s", DefaultUserAgentVersion)
 	}
-	wantUA := "antigravity/cli/1.5.30 (aidev_client; os_type=darwin; arch=arm64; cl=1042669935; auth_method=consumer)"
+	wantUA := "antigravity/cli/1.6.0 (aidev_client; os_type=darwin; arch=arm64; cl=1046865824; auth_method=consumer)"
 	if GetUserAgent() != wantUA {
 		t.Errorf("UserAgent 不匹配: got %s, want %s", GetUserAgent(), wantUA)
 	}
@@ -822,6 +822,7 @@ func TestScopes_包含必要范围(t *testing.T) {
 		"https://www.googleapis.com/auth/userinfo.profile",
 		"https://www.googleapis.com/auth/cclog",
 		"https://www.googleapis.com/auth/experimentsandconfigs",
+		"https://www.googleapis.com/auth/aicode",
 	}
 
 	for _, scope := range expectedScopes {

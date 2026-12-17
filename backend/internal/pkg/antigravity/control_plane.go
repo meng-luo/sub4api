@@ -241,6 +241,7 @@ type AdminFeatureControls struct {
 	LocalAgentsDisabled  bool `json:"localAgentsDisabled,omitempty"`
 	RemoteAgentsEnabled  bool `json:"remoteAgentsEnabled,omitempty"`
 	RemoteControlEnabled bool `json:"remoteControlEnabled,omitempty"`
+	LiveVoiceEnabled     bool `json:"liveVoiceEnabled,omitempty"`
 }
 
 type AdminLoggingControls struct {
